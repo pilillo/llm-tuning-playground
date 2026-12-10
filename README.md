@@ -238,6 +238,9 @@ with llama.cpp's `convert_hf_to_gguf.py exported/my-model`.
   uv pip install -e ".[quant]" pytest
   uv run --no-sync pg-sft configs/smoke-sft.yaml   # --no-sync keeps that PyTorch build
   ```
+- **4-bit still out of memory?** QLoRA quantizes the transformer layers, but the embedding and output layers
+  stay at the training precision. For models with large vocabularies they are big (about 1.1B parameters
+  for a 7B Qwen). If `precision: auto` chose fp32 on your GPU, `--set precision=fp16` halves them.
 - **"Kernel ... does not support the current device".** Recent `transformers` downloads optimized "hub
   kernels" built for newer GPUs. The playground turns them off automatically on GPUs below compute
   capability 7.0. Elsewhere, set `USE_HUB_KERNELS=NO` to fall back to PyTorch's own kernels.
