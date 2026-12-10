@@ -1,0 +1,44 @@
+# RLVR on GSM8K: the model is rewarded when its final answer is correct, checked by code.
+# Approx. memory: ~12-20 GB of GPU memory (sampling 8 answers per prompt up to 512 tokens).
+# Less memory? Lower num_generations (keep batch_size x grad_accum divisible by it) or max_completion_length.
+#
+# Optionally start from an SFT run:  --set grpo.init_adapter=runs/sft-qwen1.5b
+# Your own data + verifier:          --set dataset.name=custom --set dataset.path=data/custom/grpo_example.jsonl
+#                                    --set "grpo.rewards=[data/custom/my_rewards.py:capital_city]"
+#                                    --set dataset.system_prompt=null   (drop the GSM8K instruction)
+run_name: grpo-qwen1.5b-gsm8k
+task: grpo
+model: Qwen/Qwen2.5-1.5B-Instruct
+device: auto
+quantization: none
+dataset:
+  name: gsm8k
+  limit: 3000
+  eval_ratio: 0.05
+  eval_limit: 100
+  system_prompt: >-
+    Solve the problem step by step. On the last line write the final answer as '#### <number>'.
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+grpo:
+  rewards: [gsm8k_answer, gsm8k_format]
+  reward_weights: [1.0, 1.0]
+  num_generations: 8
+  max_completion_length: 512
+  max_prompt_length: 512
+  temperature: 0.9
+  beta: 0.0
+train:
+  max_steps: 300
+  lr: 2.0e-5
+  batch_size: 8
+  grad_accum: 4       # 32 completions per step = 4 prompts x 8 answers
+  gradient_checkpointing: true
+  logging_steps: 5
+  save_steps: 100
+eval:
+  num_samples: 100
+  max_new_tokens: 512

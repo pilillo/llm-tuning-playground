@@ -1,0 +1,31 @@
+# GRPO / RLVR smoke test: tiny model, toy JSON task, rewards computed by code (no reward model).
+# Checks that the pipeline runs. GRPO samples num_generations answers per prompt at every step, so it is
+# much heavier than SFT/DPO: minutes on a GPU, slow on CPU.
+# Rewards: json_exact (1 for the exact JSON) + json_partial (credit per correct field).
+run_name: smoke-grpo
+task: grpo
+model: HuggingFaceTB/SmolLM2-135M-Instruct
+device: auto
+dataset:
+  name: toy-json
+  limit: 200
+  eval_ratio: 0.1
+  eval_limit: 12
+lora:
+  r: 16
+  alpha: 32
+grpo:
+  rewards: [json_exact, json_partial]
+  num_generations: 4
+  max_completion_length: 96   # the base model writes indented JSON; too short a cap truncates it and zeroes the reward
+  temperature: 1.0
+  beta: 0.0
+train:
+  max_steps: 16
+  lr: 1.0e-4
+  batch_size: 4       # batch_size x grad_accum must be divisible by num_generations
+  grad_accum: 1
+  logging_steps: 2
+eval:
+  num_samples: 12
+  max_new_tokens: 96

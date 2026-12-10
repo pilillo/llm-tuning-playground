@@ -1,0 +1,28 @@
+# DPO smoke test: tiny model + synthetic preference pairs. Minutes on a GPU; slower on CPU (DPO does
+# a forward pass for chosen + rejected, plus a reference pass).
+# To chain after SFT:  pg-dpo configs/smoke-dpo.yaml --set dpo.init_adapter=runs/smoke-sft
+run_name: smoke-dpo
+task: dpo
+model: HuggingFaceTB/SmolLM2-135M-Instruct
+device: auto
+dataset:
+  name: toy-json-pref
+  limit: 200
+  eval_limit: 16
+  eval_ratio: 0.1
+lora:
+  r: 16
+  alpha: 32
+dpo:
+  beta: 0.1
+  init_adapter: null
+train:
+  max_steps: 15
+  lr: 5.0e-5
+  batch_size: 2
+  grad_accum: 2
+  max_seq_len: 192
+  logging_steps: 3
+eval:
+  num_samples: 6
+  max_new_tokens: 64

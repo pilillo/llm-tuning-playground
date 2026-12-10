@@ -1,0 +1,23 @@
+# Smoke test: a tiny model, a few dozen steps. Runs on any device (CPU included) in a few minutes.
+# Use it to check that your setup works before launching a bigger config.
+run_name: smoke-sft
+task: sft
+model: HuggingFaceTB/SmolLM2-135M-Instruct
+device: auto
+dataset:
+  name: toy-json
+  limit: 400
+  eval_ratio: 0.1
+lora:
+  r: 16
+  alpha: 32
+train:
+  max_steps: 40
+  lr: 5.0e-4
+  batch_size: 4
+  grad_accum: 1
+  max_seq_len: 256
+  logging_steps: 5
+eval:
+  num_samples: 12
+  max_new_tokens: 64

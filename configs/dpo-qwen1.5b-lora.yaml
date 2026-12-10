@@ -1,0 +1,37 @@
+# DPO, 1.5B model, LoRA. Approx. memory: ~10-16 GB of GPU memory
+# (DPO scores two answers per prompt, plus a reference pass).
+#
+# Typical recipe: SFT first, then DPO starting from it:
+#   pg-sft configs/sft-qwen1.5b-lora.yaml
+#   pg-dpo configs/dpo-qwen1.5b-lora.yaml --set dpo.init_adapter=runs/sft-qwen1.5b
+# Toy preferences instead:  --set dataset.name=toy-json-pref
+# Your own pairs:           --set dataset.name=custom --set dataset.path=data/custom/dpo_example.jsonl
+run_name: dpo-qwen1.5b
+task: dpo
+model: Qwen/Qwen2.5-1.5B-Instruct
+device: auto
+quantization: none
+dataset:
+  name: ultrafeedback
+  limit: 4000
+  eval_ratio: 0.05
+  eval_limit: 200
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+dpo:
+  beta: 0.1
+  init_adapter: null
+train:
+  epochs: 1
+  lr: 5.0e-6
+  batch_size: 2
+  grad_accum: 8
+  max_seq_len: 1024
+  gradient_checkpointing: true
+  logging_steps: 10
+eval:
+  num_samples: 10
+  max_new_tokens: 256

@@ -1,0 +1,29 @@
+# SFT, 7B model, 4-bit QLoRA. Needs a CUDA GPU and `uv sync --extra quant` (bitsandbytes).
+# Approx. memory: ~12-20 GB of GPU memory with gradient checkpointing.
+# Without 4-bit support it falls back to plain LoRA, which needs far more memory for a 7B model.
+run_name: sft-qwen7b-qlora
+task: sft
+model: Qwen/Qwen2.5-7B-Instruct
+device: auto
+quantization: 4bit
+dataset:
+  name: no-robots
+  limit: 5000
+  eval_ratio: 0.05
+  eval_limit: 200
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+train:
+  epochs: 1
+  lr: 1.0e-4
+  batch_size: 2
+  grad_accum: 8
+  max_seq_len: 2048
+  gradient_checkpointing: true
+  logging_steps: 10
+eval:
+  num_samples: 20
+  max_new_tokens: 512

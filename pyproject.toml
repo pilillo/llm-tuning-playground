@@ -1,0 +1,49 @@
+[project]
+name = "llm-tuning-playground"
+version = "0.1.0"
+description = "A small, hardware-agnostic playground for LLM fine-tuning (SFT + DPO with LoRA)."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    # PyTorch stopped publishing Intel-macOS wheels after 2.2.x; keep that platform installable.
+    "torch>=2.2,<2.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "numpy<2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "pyarrow<21; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch>=2.4; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "transformers>=4.56,<4.57; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "trl>=0.21,<0.24; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "peft>=0.17,<0.18; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "transformers>=4.56",
+    "trl>=0.21",
+    "peft>=0.17",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# 4-bit QLoRA. Works on CUDA GPUs (and some other backends); the code falls back if unavailable.
+quant = ["bitsandbytes>=0.43; sys_platform != 'darwin'"]
+notebook = ["jupyter>=1.0", "ipywidgets>=8.0", "matplotlib>=3.7"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+pg-sft = "playground.train_sft:main"
+pg-dpo = "playground.train_dpo:main"
+pg-grpo = "playground.train_grpo:main"
+pg-eval = "playground.evaluate:main"
+pg-chat = "playground.chat:main"
+pg-merge = "playground.merge:main"
+pg-data = "playground.data:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/playground"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

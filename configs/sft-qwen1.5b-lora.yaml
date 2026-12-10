@@ -1,0 +1,32 @@
+# SFT, 1.5B model, LoRA in bf16/fp16.
+# Approx. memory: ~8-12 GB of GPU memory at these settings. Runs on CPU too, but slowly.
+# Less memory? Lower train.batch_size (raise grad_accum to compensate), lower max_seq_len,
+# set train.gradient_checkpointing: true, or use the QLoRA config.
+#
+# Other datasets:  --set dataset.name=alpaca | no-robots | gsm8k
+# Your own data:   --set dataset.name=custom --set dataset.path=data/custom/sft_example.jsonl
+run_name: sft-qwen1.5b
+task: sft
+model: Qwen/Qwen2.5-1.5B-Instruct
+device: auto
+quantization: none
+dataset:
+  name: toy-json
+  limit: 2000
+  eval_ratio: 0.1
+  eval_limit: 200
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+train:
+  epochs: 1
+  lr: 2.0e-4
+  batch_size: 4
+  grad_accum: 4
+  max_seq_len: 1024
+  logging_steps: 10
+eval:
+  num_samples: 50
+  max_new_tokens: 256

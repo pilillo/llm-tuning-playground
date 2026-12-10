@@ -1,0 +1,6 @@
+{"prompt": "What is the capital of Australia? Answer with the city name only.", "reference": "Canberra"}
+{"prompt": "What is the capital of Canada? Answer with the city name only.", "reference": "Ottawa"}
+{"prompt": "What is the capital of Turkey? Answer with the city name only.", "reference": "Ankara"}
+{"prompt": "What is the capital of Brazil? Answer with the city name only.", "reference": "Brasília"}
+{"prompt": "What is the capital of Switzerland? Answer with the city name only.", "reference": "Bern"}
+{"question": "What is the capital of Morocco? Answer with the city name only.", "answer": "Rabat"}
