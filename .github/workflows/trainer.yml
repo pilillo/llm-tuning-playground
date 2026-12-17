@@ -1,0 +1,58 @@
+name: Trainer
+
+on:
+  push:
+    branches: [main]
+    paths: ["trainer/**", ".github/workflows/trainer.yml"]
+  pull_request:
+    paths: ["trainer/**", ".github/workflows/trainer.yml"]
+  schedule:
+    - cron: "0 6 * * 1"        # Mondays: download the official sources again
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: trainer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Facts against the saved sources
+        run: python3 tools/check_facts.py .
+      - name: Facts against freshly downloaded sources (scheduled and manual runs)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python3 tools/check_facts.py . --fetch
+      - name: Build and validate
+        run: |
+          python3 tools/build.py . --template tools/template.html
+          git diff --exit-code index.html || (echo "index.html is out of date: run tools/build.py and commit it" && exit 1)
+      - name: Drive the app
+        run: |
+          npm install --prefix /tmp/t jsdom marked@12.0.2 --silent
+          NODE_PATH=/tmp/t/node_modules node tools/smoke_test.js .
+
+  deploy:
+    # Publishes trainer/ to GitHub Pages. Needs Pages enabled with "GitHub Actions" as the source.
+    needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: trainer }
+      - id: deployment
+        uses: actions/deploy-pages@v4

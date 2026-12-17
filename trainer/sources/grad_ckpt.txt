@@ -1,0 +1,49 @@
+# https://huggingface.co/docs/transformers/main/en/grad_checkpointing fetched 2026-12-17
+Gradient checkpointing · Hugging Face
+Hugging Face Search models, datasets, users... Ctrl K Models Datasets Spaces Buckets Docs Enterprise Pricing More Website Tasks HuggingChat Container Repos Kernels Collections Organizations Community Blog Posts Daily Papers Hardware Learn Discord Forum GitHub Solutions Team & Enterprise Hugging Face PRO Enterprise Support Inference Providers Inference Endpoints Storage Buckets Log In Sign Up Transformers documentation Gradient checkpointing
+§ Transformers
+🏡 View all docs AWS Trainium & Inferentia Accelerate Bitsandbytes CLI Chat UI Dataset viewer Datasets Deploying on AWS Diffusers Google Cloud Google TPUs Gradio Hub Hub Python Library Huggingface.js Inference Endpoints (dedicated) Inference Providers Kernels LeRobot Leaderboards Lighteval Microsoft Azure OpenEnv Optimum PEFT Reachy Mini Safetensors Sentence Transformers TRL Tasks Text Embeddings Inference Tokenizers Trackio Transformers Transformers.js Xet smolagents timm Search documentation main v5.27.0 v5.25.0 v5.24.1 v5.23.0 v5.22.2 v5.21.1 v5.20.2 v5.19.0 v5.17.0 v5.15.1 v5.14.0 v5.13.1 v5.12.0 v5.11.0 v5.10.4 v5.9.0 v5.8.1 v5.7.0 v5.6.2 v5.5.4 v5.4.0 v5.3.0 v5.2.0 v5.1.0 v5.0.0 v4.57.6 v4.56.2 v4.55.4 v4.53.3 v4.52.3 v4.51.3 v4.50.0 v4.49.0 v4.48.2 v4.47.1 v4.46.3 v4.45.2 v4.44.2 v4.43.4 v4.42.4 v4.41.2 v4.40.2 v4.39.3 v4.38.2 v4.37.2 v4.36.1 v4.35.2 v4.34.1 v4.33.3 v4.32.1 v4.31.0 v4.30.0 v4.29.1 v4.28.1 v4.27.2 v4.26.1 v4.25.1 v4.24.0 v4.23.1 v4.22.2 v4.21.3 v4.20.1 v4.19.4 v4.18.0 v4.17.0 v4.16.2 v4.15.0 v4.14.1 v4.13.0 v4.12.5 v4.11.3 v4.10.1 v4.9.2 v4.8.2 v4.7.0 v4.6.0 v4.5.1 v4.4.2 v4.3.3 v4.2.2 v4.1.1 v4.0.1 v3.5.1 v3.4.0 v3.3.1 v3.2.0 v3.1.0 v3.0.2 v2.11.0 v2.10.0 v2.9.1 v2.8.0 v2.7.0 v2.6.0 v2.5.1 v2.4.1 v2.3.0 v2.2.2 v2.1.1 v2.0.0 v1.2.0 v1.1.0 v1.0.0 doc-builder-html AR EN ES FR ID JA KO PT RU TR VI ZH Get started Transformers Installation Quickstart Base classes Models Preprocessors Inference Pipeline API Generate API Optimization Chat with models Serving Training Get started Customization Parameter-efficient fine-tuning Performance Memory optimization Gradient accumulation Gradient checkpointing GPU memory usage Speed optimization Distributed training Hardware Quantization Ecosystem integrations Resources API You are viewing main version, which requires installation from source . If you'd like
+regular pip install, checkout the latest stable version ( v5.27.0 ). Join the Hugging Face community and get access to the augmented documentation experience Collaborate on models, datasets and Spaces Faster examples with accelerated inference Switch between documentation themes Sign Up to get started
+Copy page
+§ Gradient checkpointing
+The forward pass typically caches all intermediate activations for the backward pass to reuse. However, activations scale with batch size and sequence length. Gradient checkpointing only saves certain activations and discards the rest. This forces the backward pass to recompute some of the activations on-the-fly as they’re needed. Copied Normal training:
+Forward: [L1]→[L2]→[L3]→[L4] (save ALL activations)
+Backward: ←uses cached activations everywhere
+Gradient checkpointing:
+Forward: [L1]→[L2]→[L3]→[L4] (save only at checkpoints, discard the rest)
+Backward: ←reaches L2, recomputes L2→L3 from scratch, uses it, discards it Training is typically slower because the backward pass recomputes discarded activations, but checkpointing reduces
+activation memory. Set gradient_checkpointing=True to enable. Use with gradient accumulation to further reduce memory usage. Copied from transformers import TrainingArguments
+args = TrainingArguments(
+...,
+gradient_checkpointing= True ,
+)
+§ Partial checkpointing
+Full gradient checkpointing recomputes every checkpointable layer. If your run has some memory headroom, checkpoint
+fewer layers to trade some of the memory savings for speed. Pass every_n_layers to gradient_checkpointing_enable() to choose the
+checkpointing interval. Copied every_n_layers=2
+Forward: input -> [L1] -> [L2] -> [L3] -> [L4] -> [L5] -> [L6]
+CP keep CP keep CP keep
+Backward: output <- [L6] <- [L5] <- [L4] <- [L3] <- [L2] <- [L1]
+keep rerun keep rerun keep rerun With every_n_layers=2 , the first layer and every second layer after it are checkpointed. Checkpointed layers discard
+their activations during the forward pass and recompute them during the backward pass, while the other layers keep their
+activations in memory. Copied model.gradient_checkpointing_enable(every_n_layers= 2 ) The default, every_n_layers=1 , checkpoints every layer. Larger values checkpoint the first layer and then every n layers after it, leaving the other layers’ activations in memory. For example, every_n_layers=2 checkpoints
+layers 1, 3, 5, and so on. Only modules that inherit from GradientCheckpointingLayer are counted. Other modules
+that support gradient checkpointing remain enabled. To use partial gradient checkpointing with Trainer , set every_n_layers in gradient_checkpointing_kwargs . Copied from transformers import TrainingArguments
+args = TrainingArguments(
+...,
+gradient_checkpointing= True ,
+gradient_checkpointing_kwargs={ "every_n_layers" : 4 },
+)
+§ Offloading the saved activations
+Gradient checkpointing keeps one activation per checkpointed layer on the GPU. At long sequence lengths, this can
+consume substantial memory (approximately layers x sequence x hidden x bytes_per_element ). Set offload to hold
+those activations in pinned host memory instead, at the cost of a device-to-host copy during the forward pass and a
+host-to-device copy during the backward pass. Copied from transformers import TrainingArguments
+args = TrainingArguments(
+...,
+gradient_checkpointing= True ,
+gradient_checkpointing_kwargs={ "offload" : True },
+) Both copies run on the compute stream, so this trades a slower step for the memory. Reach for it when a run does not fit otherwise, not to speed one up.
+§ Next steps
+Read the GPU memory usage doc to understand what is driving memory usage on the GPU during training. See the Mixed precision training guide to learn how to use lower precision data types to further reduce memory and speed up training. See the Kernels guide to learn how to speed up training with custom fused kernels. Update on GitHub
+← Gradient accumulation GPU memory usage → Gradient checkpointing Partial checkpointing Offloading the saved activations Next steps

@@ -1,0 +1,953 @@
+{
+ "sources": {
+  "trl_sft": "https://huggingface.co/docs/trl/sft_trainer",
+  "trl_dpo": "https://huggingface.co/docs/trl/dpo_trainer",
+  "trl_grpo": "https://huggingface.co/docs/trl/grpo_trainer",
+  "trl_formats": "https://huggingface.co/docs/trl/dataset_formats",
+  "peft_lora": "https://huggingface.co/docs/peft/developer_guides/lora",
+  "peft_concept": "https://huggingface.co/docs/peft/main/en/conceptual_guides/lora",
+  "bnb": "https://huggingface.co/docs/transformers/quantization/bitsandbytes",
+  "chat": "https://huggingface.co/docs/transformers/chat_templating",
+  "lora_paper": "https://arxiv.org/abs/2106.09685",
+  "qlora_paper": "https://arxiv.org/abs/2305.14314",
+  "dpo_paper": "https://arxiv.org/abs/2305.18290",
+  "grpo_paper": "https://arxiv.org/abs/2402.03300",
+  "readme": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/README.md",
+  "hf_trainer": "https://huggingface.co/docs/transformers/main_classes/trainer",
+  "grad_ckpt": "https://huggingface.co/docs/transformers/main/en/grad_checkpointing",
+  "trl_memory": "https://huggingface.co/docs/trl/reducing_memory_usage",
+  "trl_peft": "https://huggingface.co/docs/trl/peft_integration",
+  "amp": "https://docs.pytorch.org/docs/2.15/amp.html",
+  "mem_anatomy": "https://huggingface.co/docs/transformers/main/en/model_memory_anatomy",
+  "grad_accum": "https://huggingface.co/docs/transformers/main/en/grad_accumulation",
+  "mixed_prec": "https://huggingface.co/docs/transformers/main/en/mixed_precision_training",
+  "grpo_html": "https://arxiv.org/html/2402.03300v3",
+  "pg_device": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/device.py",
+  "pg_model": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/model.py",
+  "pg_grpo": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/train_grpo.py",
+  "pg_dpo": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/train_dpo.py",
+  "pg_sft": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/train_sft.py",
+  "pg_rewards": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/rewards.py",
+  "pg_data": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/data.py",
+  "pg_eval": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/evaluate.py",
+  "pg_merge": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/merge.py",
+  "pg_config": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/src/playground/config.py",
+  "cfg_grpo": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/configs/grpo-qwen1.5b-gsm8k.yaml",
+  "cfg_dpo": "https://raw.githubusercontent.com/pilillo/llm-tuning-playground/main/configs/dpo-qwen1.5b-lora.yaml"
+ },
+ "facts": [
+  {
+   "claim": "LoRA freezes weights and injects trainable rank decomposition matrices",
+   "source": "lora_paper",
+   "quote": "freezes the pre-trained model weights and injects trainable rank decomposition matrices",
+   "in": [
+    "freezes the pre-trained weights and learns the *update*"
+   ]
+  },
+  {
+   "claim": "LoRA: 10,000x fewer params, 3x less memory vs GPT-3 fine-tuning",
+   "source": "lora_paper",
+   "quote": "LoRA can reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times",
+   "in": [
+    "LoRA can reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times",
+    "10,000× fewer trainable parameters and 3× less GPU memory"
+   ]
+  },
+  {
+   "claim": "LoRA: no additional inference latency",
+   "source": "lora_paper",
+   "quote": "no additional inference latency",
+   "in": [
+    "A merged model has **no extra inference latency**",
+    "Merged adapters add no inference latency"
+   ]
+  },
+  {
+   "claim": "PEFT default init: B = 0, adapter is a no-op",
+   "source": "peft_lora",
+   "quote": "with the LoRA B weight being set to 0. This means that without further training, the LoRA adapter will be a no-op",
+   "in": [
+    "sets **B to zero**",
+    "B = 0 at init → no-op at start",
+    "B is initialised to zero, so B·A = 0"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "PEFT default init: Kaiming-uniform A, zeros B",
+   "source": "peft_concept",
+   "quote": "using Kaiming-uniform for weight A and initializing weight B as zeros, resulting in an identity transform",
+   "in": [
+    "(A gets Kaiming-uniform)",
+    "PEFT initialises A with Kaiming-uniform and B with zeros"
+   ]
+  },
+  {
+   "claim": "init_lora_weights=False is for debugging",
+   "source": "peft_lora",
+   "quote": "Setting the initialization to False leads to random initialization of LoRA A and B, meaning that LoRA is not a no-op before training; this setting is intended for debugging purposes",
+   "in": [
+    "is a debugging option, not a better init"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "LoRA scale alpha/r; rsLoRA alpha/sqrt(r)",
+   "source": "peft_lora",
+   "quote": "sets the adapter scaling factor to lora_alpha/math.sqrt(r) , since it was proven to work better. Otherwise, it will use the original default value of lora_alpha/r",
+   "in": [
+    "scales by **alpha / √r** instead",
+    "The standard LoRA scale is alpha / r",
+    "Rank-Stabilized LoRA scales by lora_alpha/math.sqrt(r) instead of lora_alpha/r"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "PEFT LoraConfig default r = 8",
+   "source": "peft_lora",
+   "quote": "inference_mode : bool = False r : int = 8",
+   "in": [
+    "PEFT's default is **r = 8**",
+    "PEFT's LoraConfig defaults to r = 8"
+   ]
+  },
+  {
+   "claim": "all-linear excludes the output layer",
+   "source": "peft_lora",
+   "quote": "If this is specified as 'all-linear', then all linear/Conv1D modules are chosen (if the model is a PreTrainedModel, the output layer excluded)",
+   "in": [
+    "every linear layer (attention *and* MLP), **excluding the output layer**",
+    "PEFT chooses all linear/Conv1D modules and excludes the output layer"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "QLoRA-style all-linear can match full fine-tuning",
+   "source": "peft_lora",
+   "quote": "QLoRA , which adds trainable weights to all the linear layers of a transformer model, can provide performance equal to a fully finetuned model",
+   "in": [
+    "QLoRA showed that adapting all linear layers can match full fine-tuning"
+   ],
+   "section": "QLoRA-style training"
+  },
+  {
+   "claim": "bias all/lora_only: disabling adapters doesn't restore the base",
+   "source": "peft_lora",
+   "quote": "even when disabling the adapters, the model will not produce the same output as the base model would have without adaptation",
+   "in": [
+    "With `\"all\"` or `\"lora_only\"`, disabling the adapter no longer gives back the exact base model",
+    "so disabling the adapter no longer reproduces the base model"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "modules_to_save: extra trainable modules saved with the adapter",
+   "source": "peft_lora",
+   "quote": "List of modules apart from adapter layers to be set as trainable and saved in the final checkpoint",
+   "in": [
+    "go in `modules_to_save`. They are trained and saved with the adapter"
+   ],
+   "section": "class peft. LoraConfig"
+  },
+  {
+   "claim": "TRL LoRA learning rates ~10x full fine-tuning",
+   "source": "trl_peft",
+   "quote": "Recommended learning rates: Trainer Full Fine-Tuning With LoRA (10x) SFT 2.0e-5 2.0e-4 DPO 5.0e-7 5.0e-6 GRPO 1.0e-6 1.0e-5",
+   "in": [
+    "| SFT | 2.0e-5 | 2.0e-4 |",
+    "| DPO | 5.0e-7 | 5.0e-6 |",
+    "| GRPO | 1.0e-6 | 1.0e-5 |",
+    "TRL's table: DPO 5.0e-7 full fine-tune, 5.0e-6 with LoRA"
+   ],
+   "section": "Learning rate considerations"
+  },
+  {
+   "claim": "merge_and_unload is not in-place",
+   "source": "peft_lora",
+   "quote": "It is important to assign the returned model to a variable and use it, merge_and_unload() is not an in-place operation",
+   "in": [
+    "`merge_and_unload()` is **not in-place**",
+    "It isn't in-place: assign the returned model and use it"
+   ],
+   "section": "Merge LoRA weights into the base model"
+  },
+  {
+   "claim": "merge_adapter keeps the wrapper for unmerging",
+   "source": "peft_lora",
+   "quote": "If you need to keep a copy of the weights so you can unmerge the adapter later or delete and load different ones, you should use the merge_adapter() function instead",
+   "in": [
+    "merge_adapter merges while retaining the PeftModel, so unmerge_adapter() can restore the base"
+   ],
+   "section": "Merge LoRA weights into the base model"
+  },
+  {
+   "claim": "Unmerging on quantized models is not exact",
+   "source": "peft_lora",
+   "quote": "On a quantized model, unmerging is not exact: merging re-quantizes the base weight",
+   "in": [
+    "Merging into quantized weights re-quantizes them and loses precision"
+   ],
+   "section": "Merge LoRA weights into the base model"
+  },
+  {
+   "claim": "QLoRA: 65B on a single 48GB GPU at 16-bit performance",
+   "source": "qlora_paper",
+   "quote": "finetune a 65B parameter model on a single 48GB GPU while preserving full 16-bit finetuning task performance",
+   "in": [
+    "fine-tuned a 65B model on a single 48 GB GPU while preserving full 16-bit fine-tuning performance",
+    "fine-tune a 65B parameter model on a single 48 GB GPU while preserving full 16-bit fine-tuning task performance"
+   ]
+  },
+  {
+   "claim": "QLoRA backprops through a frozen 4-bit model into LoRA",
+   "source": "qlora_paper",
+   "quote": "backpropagates gradients through a frozen, 4-bit quantized pretrained language model into Low Rank Adapters",
+   "in": [
+    "backpropagates gradients through a **frozen, 4-bit quantized** base model into LoRA adapters",
+    "QLoRA backpropagates through a frozen, 4-bit quantized base into LoRA adapters"
+   ]
+  },
+  {
+   "claim": "QLoRA innovations: NF4, double quantization, paged optimizers",
+   "source": "qlora_paper",
+   "quote": "(a) 4-bit NormalFloat (NF4), a new data type that is information theoretically optimal for normally distributed weights (b) double quantization to reduce the average memory footprint by quantizing the quantization constants, and (c) paged optimziers to manage memory spikes",
+   "in": [
+    "**Paged optimizers**: these absorb memory spikes",
+    "NF4 (4-bit NormalFloat) comes from the QLoRA paper and is designed for normally distributed weights"
+   ]
+  },
+  {
+   "claim": "Use NF4 for training 4-bit base models",
+   "source": "bnb",
+   "quote": "NF4 is a 4-bit data type from the QLoRA paper, adapted for weights initialized from a normal distribution. You should use NF4 for training 4-bit base models",
+   "in": [
+    "The Hugging Face docs recommend it for training 4-bit base models",
+    "the docs say to use it for training 4-bit base models"
+   ],
+   "section": "Normal Float 4 (NF4)"
+  },
+  {
+   "claim": "Nested quantization saves ~0.4 bits/param",
+   "source": "bnb",
+   "quote": "This feature performs a second quantization of the already quantized weights to save an additional 0.4 bits/parameter",
+   "in": [
+    "saving about **0.4 bits per parameter** more",
+    "Double quantization saves about 0.4 bits per parameter"
+   ],
+   "section": "Nested quantization"
+  },
+  {
+   "claim": "bnb compute dtype defaults to float32",
+   "source": "bnb",
+   "quote": "Change the data type from float32 (the default value) to bf16 in BitsAndBytesConfig to speedup computation",
+   "in": [
+    "The bitsandbytes default compute dtype is float32",
+    "The bitsandbytes compute dtype defaults to float32"
+   ],
+   "section": "Compute data type"
+  },
+  {
+   "claim": "Quantized training only for extra parameters",
+   "source": "bnb",
+   "quote": "8 and 4-bit training is only supported for training extra parameters",
+   "in": [
+    "\"8 and 4-bit training is only supported for training extra parameters\"",
+    "8- and 4-bit training is only supported for training extra parameters"
+   ]
+  },
+  {
+   "claim": "Embeddings/output layers stay at training precision, ~1.1B for 7B Qwen",
+   "source": "readme",
+   "quote": "QLoRA quantizes the transformer layers, but the embedding and output layers stay at the training precision. For models with large vocabularies they are big (about 1.1B parameters for a 7B Qwen)",
+   "in": [
+    "For a 7B Qwen they add up to about **1.1B parameters**",
+    "For a 7B Qwen they are about 1.1B parameters"
+   ]
+  },
+  {
+   "claim": "Playground: 4-bit needs CUDA + bitsandbytes, else falls back",
+   "source": "pg_device",
+   "quote": "4-bit quantization needs a CUDA GPU and `bitsandbytes` (install with `uv sync --extra quant`). \" \"Falling back to unquantized LoRA",
+   "in": [
+    "**falls back to plain LoRA with a warning**",
+    "Without them it logs a warning and falls back to plain LoRA"
+   ]
+  },
+  {
+   "claim": "Playground: 4-bit requires LoRA for SFT",
+   "source": "pg_sft",
+   "quote": "4-bit quantization requires LoRA (lora.enabled: true)",
+   "in": [
+    "It refuses: 4-bit quantization requires LoRA"
+   ]
+  },
+  {
+   "claim": "Playground: 4-bit runs keep training the earlier adapter",
+   "source": "pg_model",
+   "quote": "4-bit: continuing training of %s (cannot merge into quantized weights)",
+   "in": [
+    "the playground continues training the SFT adapter itself"
+   ]
+  },
+  {
+   "claim": "Mixed precision weights 6 bytes/param",
+   "source": "mem_anatomy",
+   "quote": "This equates to 6 bytes per parameter",
+   "in": [
+    "That's **6 bytes per parameter**"
+   ],
+   "section": "Tensors"
+  },
+  {
+   "claim": "Adam states 8 bytes/param",
+   "source": "mem_anatomy",
+   "quote": "Optimizer states such as Adam store two extra tensors per parameter, the momentum and variance, which are both in fp32. That's an additional 8 bytes per parameter",
+   "in": [
+    "both fp32: **8 bytes per parameter**",
+    "Adam's momentum and variance take 8"
+   ],
+   "section": "Tensors"
+  },
+  {
+   "claim": "Gradients 4 bytes/param",
+   "source": "mem_anatomy",
+   "quote": "This is kept in fp32 so that's 4 bytes per parameter",
+   "in": [
+    "in fp32: **4 bytes per parameter**",
+    "fp32 gradients take 4"
+   ],
+   "section": "Tensors"
+  },
+  {
+   "claim": "8-bit Adam from bitsandbytes: 2 bytes/param",
+   "source": "mem_anatomy",
+   "quote": "a quantized version of Adam from bitsandbytes to compress it to 2 bytes per parameter",
+   "in": [
+    "8-bit optimizers from bitsandbytes cut this to 2"
+   ],
+   "section": "Tensors"
+  },
+  {
+   "claim": "Activations scale with batch and sequence length",
+   "source": "mem_anatomy",
+   "quote": "These activations vary in size with batch size, sequence length, model depth, and hidden size. This is why batch size or sequence length can exhaust GPU memory even if the model itself fits",
+   "in": [
+    "They scale with **batch size × sequence length × depth × hidden size**"
+   ],
+   "section": "Tensors"
+  },
+  {
+   "claim": "Gradient accumulation effective batch example 8x4=32",
+   "source": "grad_accum",
+   "quote": "with a per-device batch size of 8 and 4 accumulation steps, the effective batch size is 32",
+   "in": [
+    "Example: batch 8 × accumulation 4 = an effective batch of 32"
+   ],
+   "section": "Gradient accumulation"
+  },
+  {
+   "claim": "Accumulation doesn't beat a true large batch",
+   "source": "grad_accum",
+   "quote": "Use gradient accumulation only when a larger batch doesn't fit in memory. It doesn't improve throughput over training with a true large batch",
+   "in": [
+    "It isn't faster than a true large batch"
+   ],
+   "section": "Gradient accumulation"
+  },
+  {
+   "claim": "Gradient checkpointing: recompute, slower, less activation memory",
+   "source": "grad_ckpt",
+   "quote": "Training is typically slower because the backward pass recomputes discarded activations, but checkpointing reduces activation memory",
+   "in": [
+    "training is typically slower because the backward pass recomputes discarded activations"
+   ],
+   "section": "Gradient checkpointing"
+  },
+  {
+   "claim": "bf16 same exponent range as fp32; Ampere+",
+   "source": "mixed_prec",
+   "quote": "bf16 has the same exponent range as fp32 so it almost never overflows. Use bf16 on Ampere or newer GPUs",
+   "in": [
+    "**same exponent range as fp32**",
+    "bf16 has fp32's exponent range"
+   ],
+   "section": "Mixed precision training"
+  },
+  {
+   "claim": "Mixed precision keeps fp32 master copy",
+   "source": "mixed_prec",
+   "quote": "Mixed precision uses fp16 or bf16 for the compute-intensive forward and backward passes, while keeping an fp32 copy of the weights for the optimizer update",
+   "in": [
+    "keeps an **fp32 master copy** of the weights for the optimizer update"
+   ],
+   "section": "Mixed precision training"
+  },
+  {
+   "claim": "Loading in bf16/fp16 leaves no fp32 master copy",
+   "source": "mixed_prec",
+   "quote": "Loading in bf16 or fp16 leaves no fp32 master copy for the optimizer to update from",
+   "in": [
+    "Loading the weights directly in bf16 or fp16 leaves no fp32 master copy"
+   ],
+   "section": "Mixed precision training"
+  },
+  {
+   "claim": "Playground auto device order cuda, mps, cpu",
+   "source": "pg_device",
+   "quote": "next(d for d in (\"cuda\", \"mps\", \"cpu\") if available[d])",
+   "in": [
+    "**CUDA, then MPS (Apple Silicon), then CPU**",
+    "resolve_device returns the first available of cuda, mps, cpu"
+   ]
+  },
+  {
+   "claim": "Playground precision auto rules",
+   "source": "pg_device",
+   "quote": "if major >= 8 and torch.cuda.is_bf16_supported(): return torch.bfloat16 if major == 7 or (major, minor) == (6, 0): return torch.float16 return torch.float32",
+   "in": [
+    "bf16 (cc ≥ 8.0), fp16 (cc 7.x / 6.0), fp32 otherwise and on MPS/CPU",
+    "Only 6.0 (P100) and 7.x (Volta/Turing) get fp16"
+   ]
+  },
+  {
+   "claim": "Playground: MPS/CPU fp32",
+   "source": "pg_device",
+   "quote": "auto, MPS/CPU: fp32 - half precision training there is slow or numerically fragile",
+   "in": [
+    "**MPS and CPU**: **fp32**, because half-precision training there is slow or numerically fragile"
+   ]
+  },
+  {
+   "claim": "Older GPUs: install PyTorch for older CUDA",
+   "source": "readme",
+   "quote": "The default PyPI build of PyTorch targets a recent CUDA toolkit, which has dropped older architectures (e.g. Pascal / GTX 10xx)",
+   "in": [
+    "Default PyPI wheels target a recent CUDA toolkit that has dropped old architectures such as Pascal"
+   ]
+  },
+  {
+   "claim": "SFT loss: token-level cross-entropy (NLL)",
+   "source": "trl_sft",
+   "quote": "The loss used in SFT is the token-level cross-entropy loss",
+   "in": [
+    "the token-level **cross-entropy** loss",
+    "Token-level cross-entropy of each target token given the ones before"
+   ],
+   "section": "Computing the loss"
+  },
+  {
+   "claim": "Labels shifted by one; ignore index -100",
+   "source": "trl_sft",
+   "quote": "Padding tokens (if present) are ignored in the loss computation by applying an ignore index (default: -100 )",
+   "in": [
+    "Padding is masked with the **ignore index -100**",
+    "-100 is the ignore index"
+   ],
+   "section": "Label shifting and masking"
+  },
+  {
+   "claim": "Completion-only loss default for prompt-completion datasets",
+   "source": "trl_sft",
+   "quote": "If None (default), the behavior depends on the dataset: loss is computed on the completion for prompt-completion datasets, and on the full sequence for language modeling datasets",
+   "in": [
+    "completion_only_loss defaults to None, which means completion-only for prompt–completion datasets and full-sequence for language-modeling datasets"
+   ]
+  },
+  {
+   "claim": "assistant_only_loss needs generation markers",
+   "source": "trl_sft",
+   "quote": "This functionality requires the chat template to include {% generation %} and {% endgeneration %} keywords",
+   "in": [
+    "the chat template must contain `{% generation %}` markers"
+   ],
+   "section": "Train on assistant messages only"
+  },
+  {
+   "claim": "SFT mean_token_accuracy definition",
+   "source": "trl_sft",
+   "quote": "mean_token_accuracy : The proportion of non-masked tokens for which the model's top-1 prediction matches the ground truth token",
+   "in": [
+    "mean_token_accuracy is the proportion of non-masked tokens whose top-1 prediction matches the ground truth"
+   ],
+   "section": "Logged metrics"
+  },
+  {
+   "claim": "SFTConfig defaults: lr 2e-5, linear, no warmup",
+   "source": "trl_sft",
+   "quote": "learning_rate : float = 2e-05 lr_scheduler_type : transformers.trainer_utils.SchedulerType | str = 'linear' lr_scheduler_kwargs : dict | str | None = None warmup_steps : float = 0",
+   "in": [
+    "SFTConfig defaults to learning_rate 2e-05, lr_scheduler_type 'linear' and no warmup"
+   ]
+  },
+  {
+   "claim": "SFT max_length default 1024, keep_start truncation",
+   "source": "trl_sft",
+   "quote": "max_length ( int or None , optional , defaults to 1024 ) ... truncation_mode ( str , optional , defaults to \"keep_start\" )",
+   "in": [
+    "TRL's default is 1024",
+    "truncation_mode defaults to keep_start"
+   ]
+  },
+  {
+   "claim": "Packing default bfd strategy, overflow discarded",
+   "source": "trl_memory",
+   "quote": "\"bfd\" (default): Uses Best-Fit Decreasing packing . If a sequence exceeds max_length , the overflow tokens are discarded",
+   "in": [
+    "TRL's default strategy, `\"bfd\"` (best-fit decreasing), packs whole examples and discards overflow tokens"
+   ],
+   "section": "Packing"
+  },
+  {
+   "claim": "TRL adds end-of-turn token to stop tokens, <|im_end|> for Qwen",
+   "source": "trl_sft",
+   "quote": "The trainer adds the chat template's end-of-turn token ( <|im_end|> for Qwen) to the stop tokens",
+   "in": [
+    "end-of-turn token** (`<|im_end|>` for Qwen)"
+   ]
+  },
+  {
+   "claim": "Playground SFT runs with completion_only_loss=True, packing=False",
+   "source": "pg_sft",
+   "quote": "completion_only_loss=True, packing=False",
+   "in": [
+    "SFT runs with `completion_only_loss=True`",
+    "The playground runs SFT with **packing off**"
+   ]
+  },
+  {
+   "claim": "Playground defaults cosine + warmup 0.03",
+   "source": "pg_config",
+   "quote": "warmup_ratio: float = 0.03 scheduler: str = \"cosine\"",
+   "in": [
+    "**cosine** schedule with **warmup_ratio 0.03**",
+    "default to scheduler: cosine and warmup_ratio: 0.03"
+   ]
+  },
+  {
+   "claim": "max_steps > 0 overrides epochs",
+   "source": "pg_config",
+   "quote": "max_steps: int = -1 # >0 overrides epochs",
+   "in": [
+    "`train.max_steps > 0` **overrides** `epochs`",
+    "A positive max_steps overrides epochs"
+   ]
+  },
+  {
+   "claim": "Unknown config keys rejected",
+   "source": "pg_config",
+   "quote": "Recursively build a dataclass from a dict, rejecting unknown keys (catches typos)",
+   "in": [
+    "rejects unknown keys and lists the valid ones, which catches typos"
+   ]
+  },
+  {
+   "claim": "Wrong control tokens: drastically worse",
+   "source": "chat",
+   "quote": "with the wrong control tokens, these models would have drastically worse performance",
+   "in": [
+    "With the wrong ones, a model performs drastically worse",
+    "With the wrong ones it performs drastically worse"
+   ]
+  },
+  {
+   "claim": "add_generation_prompt adds assistant start tokens",
+   "source": "chat",
+   "quote": "This argument adds tokens to the end of the chat that indicate the start of an assistant response",
+   "in": [
+    "appends the tokens that open an assistant turn"
+   ],
+   "section": "add_generation_prompt"
+  },
+  {
+   "claim": "Training: add_generation_prompt=False",
+   "source": "chat",
+   "quote": "Set add_generation_prompt=False because the additional tokens to prompt an assistant response aren't helpful during training",
+   "in": [
+    "During **training**, leave it off"
+   ],
+   "section": "Model training"
+  },
+  {
+   "claim": "tokenize=False then tokenize: add_special_tokens=False",
+   "source": "chat",
+   "quote": "When you format text with apply_chat_template(tokenize=False) , make sure you set add_special_tokens=False if you tokenize later to avoid duplicating these tokens",
+   "in": [
+    "pass `add_special_tokens=False`, or you get duplicated BOS/EOS tokens",
+    "Pass add_special_tokens=False, or call apply_chat_template with tokenize=True"
+   ]
+  },
+  {
+   "claim": "Playground: generic ChatML fallback, pad=eos",
+   "source": "pg_model",
+   "quote": "has no chat template; using a generic ChatML template",
+   "in": [
+    "falls back to a generic **ChatML** template",
+    "load_tokenizer sets a generic ChatML template when tokenizer.chat_template is empty"
+   ]
+  },
+  {
+   "claim": "DPO: RLHF via a simple classification loss, no sampling",
+   "source": "dpo_paper",
+   "quote": "allowing us to solve the standard RLHF problem with only a simple classification loss",
+   "in": [
+    "with a simple classification loss, without a reward model or sampling during training"
+   ]
+  },
+  {
+   "claim": "DPO eliminates sampling during fine-tuning",
+   "source": "dpo_paper",
+   "quote": "eliminating the need for sampling from the LM during fine-tuning",
+   "in": [
+    "DPO optimises the same preferences without a reward model or sampling"
+   ]
+  },
+  {
+   "claim": "RLHF: reward model then RL without drifting",
+   "source": "dpo_paper",
+   "quote": "first fitting a reward model that reflects the human preferences, and then fine-tuning the large unsupervised LM using reinforcement learning to maximize this estimated reward without drifting too far from the original model",
+   "in": [
+    "RLHF = reward model + PPO"
+   ]
+  },
+  {
+   "claim": "DPO mostly suppresses dispreferred completions",
+   "source": "trl_dpo",
+   "quote": "In practice, this is typically achieved by suppressing the likelihood of dispreferred completions rather than by increasing the likelihood of preferred ones",
+   "in": [
+    "DPO mostly works by **pushing the rejected answer's likelihood down**",
+    "in practice it mostly does this by lowering the likelihood of rejected answers"
+   ]
+  },
+  {
+   "claim": "DPO beta default 0.1, higher = less deviation",
+   "source": "trl_dpo",
+   "quote": "beta ( float , optional , defaults to 0.1 ) — Parameter controlling the deviation from the reference model. Higher β means less deviation from the reference model",
+   "in": [
+    "`beta` (β, TRL default **0.1**)",
+    "**higher β means less deviation**",
+    "beta (default 0.1 in TRL)"
+   ]
+  },
+  {
+   "claim": "DPO loss_type default sigmoid",
+   "source": "trl_dpo",
+   "quote": "loss_type ( list[str] , optional , defaults to [\"sigmoid\"] )",
+   "in": [
+    "TRL's `loss_type` defaults to `\"sigmoid\"`",
+    "The default is ['sigmoid']"
+   ]
+  },
+  {
+   "claim": "ref_model None = initial policy",
+   "source": "trl_dpo",
+   "quote": "If None , the trainer will automatically use the initial policy corresponding to model , i.e. the model state before DPO training starts",
+   "in": [
+    "In TRL, `ref_model=None` means \"use the initial policy\""
+   ]
+  },
+  {
+   "claim": "rewards/accuracies definition",
+   "source": "trl_dpo",
+   "quote": "rewards/accuracies : The proportion of examples where the implicit reward for the chosen completion is higher than that for the rejected completion",
+   "in": [
+    "It is the proportion of examples where the implicit reward of the chosen completion is higher than that of the rejected one"
+   ],
+   "section": "Logged metrics"
+  },
+  {
+   "claim": "DPO preference format: explicit prompt recommended",
+   "source": "trl_formats",
+   "quote": "DPOTrainer Preference (explicit prompt recommended)",
+   "in": [
+    "| Preference | `prompt`, `chosen`, `rejected` | DPO (explicit prompt recommended) |"
+   ],
+   "section": "Which dataset type to use?"
+  },
+  {
+   "claim": "GRPO uses prompt-only datasets",
+   "source": "trl_formats",
+   "quote": "GRPOTrainer Prompt-only",
+   "in": [
+    "| Prompt-only | `prompt` | GRPO |"
+   ],
+   "section": "Which dataset type to use?"
+  },
+  {
+   "claim": "Playground DPO uses adapters-disabled reference",
+   "source": "pg_dpo",
+   "quote": "ref_model=None, # with LoRA, the model with adapters disabled is the reference",
+   "in": [
+    "the reference is the **same model with adapters disabled**"
+   ]
+  },
+  {
+   "claim": "Playground DPO config: lr 5e-6, beta 0.1",
+   "source": "cfg_dpo",
+   "quote": "beta: 0.1 init_adapter: null train: epochs: 1 lr: 5.0e-6",
+   "in": [
+    "`dpo-qwen1.5b-lora.yaml` uses 5.0e-6 with β = 0.1"
+   ]
+  },
+  {
+   "claim": "init_adapter: SFT merged, fresh LoRA, reference = SFT model",
+   "source": "readme",
+   "quote": "With init_adapter, the SFT adapter is merged into the base weights and a fresh LoRA adapter is trained on top, so the DPO reference model is the SFT model",
+   "in": [
+    "the playground **merges the SFT adapter into the base weights** and trains a **fresh LoRA adapter** on top"
+   ]
+  },
+  {
+   "claim": "GRPO obviates value function, group average as baseline",
+   "source": "grpo_html",
+   "quote": "obviates the need for additional value function approximation as in PPO, and instead uses the average reward of multiple sampled outputs, produced in response to the same question, as the baseline",
+   "in": [
+    "GRPO obviates the need for the value function used in PPO and uses the average reward of multiple sampled outputs for the same question as the baseline"
+   ]
+  },
+  {
+   "claim": "PPO value function is comparable size to policy",
+   "source": "grpo_html",
+   "quote": "As the value function employed in PPO is typically another model of comparable size as the policy model, it brings a substantial memory and computational burden",
+   "in": [
+    "usually another model about as large as the policy"
+   ]
+  },
+  {
+   "claim": "GRPO advantage normalised by group mean/std",
+   "source": "trl_grpo",
+   "quote": "It is normalized as follows: A ^ i , t = r i − mean ( r ) std ( r )",
+   "in": [
+    "Each completion is compared with the other samples for the same prompt: Â = (r − mean(r)) / std(r)"
+   ],
+   "section": "Computing the advantage"
+  },
+  {
+   "claim": "GRPO is online",
+   "source": "trl_grpo",
+   "quote": "GRPO is an online learning algorithm, meaning it improves iteratively by using the data generated by the trained model itself during training",
+   "in": [
+    "GRPO is **online**: it learns from completions the model itself generates during training"
+   ]
+  },
+  {
+   "claim": "GRPO beta default 0.0, no reference loaded; R1 used 0.001",
+   "source": "trl_grpo",
+   "quote": "beta ( float , optional , defaults to 0.0 ) — KL coefficient. If 0.0 (default), the reference model is not loaded, reducing memory usage and improving training speed. DeepSeek-R1 incentivizes reasoning in LLMs through reinforcement learning use a value of 0.001",
+   "in": [
+    "TRL now defaults to **beta = 0.0**",
+    "DeepSeek-R1 used a small value (0.001)",
+    "TRL defaults to beta = 0.0"
+   ]
+  },
+  {
+   "claim": "GRPO num_generations default 8, divisibility",
+   "source": "trl_grpo",
+   "quote": "num_generations ( int , optional , defaults to 8 ) — Number of generations per prompt to sample. The effective batch size (num_processes * per_device_batch_size gradient_accumulation_steps) must be evenly divisible by this value",
+   "in": [
+    "TRL's default is 8",
+    "**must be divisible by `num_generations`**"
+   ]
+  },
+  {
+   "claim": "GRPO max_completion_length default 512",
+   "source": "trl_grpo",
+   "quote": "max_completion_length ( int or None , optional , defaults to 512 )",
+   "in": [
+    "(TRL's default is 512)"
+   ]
+  },
+  {
+   "claim": "GRPO temperature default 1.0",
+   "source": "trl_grpo",
+   "quote": "temperature ( float , optional , defaults to 1.0 ) — Temperature for sampling",
+   "in": [
+    "TRL defaults to 1.0. The GSM8K config uses 0.9",
+    "TRL's default temperature is 1.0"
+   ]
+  },
+  {
+   "claim": "GRPO loss_type default dapo; grpo has length bias",
+   "source": "trl_grpo",
+   "quote": "\"grpo\" : Aggregates token-level losses by normalizing over sequence length. Not recommended due to length bias—this approach tends to prefer shorter completions with positive advantages and longer ones with negative advantages",
+   "in": [
+    "it tends to prefer shorter completions with positive advantages and longer ones with negative advantages"
+   ]
+  },
+  {
+   "claim": "GRPO default loss_type dapo",
+   "source": "trl_grpo",
+   "quote": "loss_type ( str , optional , defaults to \"dapo\" )",
+   "in": [
+    "TRL's default `loss_type` is `\"dapo\"`",
+    "TRL defaults to 'dapo'"
+   ]
+  },
+  {
+   "claim": "frac_reward_zero_std definition",
+   "source": "trl_grpo",
+   "quote": "frac_reward_zero_std : The fraction of samples in the generation batch with a reward std of zero, implying there is little diversity for that prompt (all answers are correct or incorrect)",
+   "in": [
+    "TRL logs `frac_reward_zero_std`"
+   ],
+   "section": "Logged metrics"
+  },
+  {
+   "claim": "Reward functions return list of floats; columns as kwargs",
+   "source": "trl_grpo",
+   "quote": "Return value : The function must return a list of floats. Each float represents the reward corresponding to a single completion",
+   "in": [
+    "Each float is the reward of one completion"
+   ],
+   "section": "Using a custom reward function"
+  },
+  {
+   "claim": "Dataset columns passed to reward functions",
+   "source": "trl_grpo",
+   "quote": "All column names (but prompt ) that the dataset may have. For example, if the dataset contains a column named ground_truth , the function will be called with ground_truth as a keyword argument",
+   "in": [
+    "TRL calls reward functions with all dataset column names (except prompt) as keyword arguments"
+   ],
+   "section": "Using a custom reward function"
+  },
+  {
+   "claim": "Conversational completions are message dicts",
+   "source": "trl_grpo",
+   "quote": "For conversational format , prompts and completions will be lists of message dictionaries",
+   "in": [
+    "With conversational data, completions are lists of message dicts"
+   ],
+   "section": "Using a custom reward function"
+  },
+  {
+   "claim": "reward_weights default 1.0",
+   "source": "trl_grpo",
+   "quote": "reward_weights ( list[float] , optional ) — Weights for each reward function. Must match the number of reward functions. If None , all rewards are weighted equally with weight 1.0",
+   "in": [
+    "weighted by `reward_weights` (default 1.0 each)"
+   ]
+  },
+  {
+   "claim": "Multi-reward default sum_then_normalize",
+   "source": "trl_grpo",
+   "quote": "\"sum_then_normalize\" (default): First sums the weighted rewards from each reward function, then applies reward scaling/normalization",
+   "in": [
+    "The default multi_objective_aggregation is sum_then_normalize"
+   ]
+  },
+  {
+   "claim": "Playground: num_generations >= 2 and divisibility check",
+   "source": "pg_grpo",
+   "quote": "GRPO compares answers within a group",
+   "in": [
+    "`num_generations` must be **at least 2**",
+    "The playground requires num_generations ≥ 2"
+   ]
+  },
+  {
+   "claim": "GSM8K config: 32 completions = 4 prompts x 8",
+   "source": "cfg_grpo",
+   "quote": "grad_accum: 4 # 32 completions per step = 4 prompts x 8 answers",
+   "in": [
+    "**32 completions per step = 4 prompts × 8 answers**"
+   ]
+  },
+  {
+   "claim": "json_partial formula",
+   "source": "pg_rewards",
+   "quote": "0.2 for a reply that is a JSON object and nothing else, plus 0.8 x the fraction of fields that are correct",
+   "in": [
+    "0.2 for a JSON-only reply + 0.8 × the fraction of correct fields"
+   ]
+  },
+  {
+   "claim": "gsm8k_format 0.5",
+   "source": "pg_rewards",
+   "quote": "0.5 if the reply ends with a '#### ... line, as GSM8K expects",
+   "in": [
+    "0.5 if the reply ends with `#### <number>`"
+   ]
+  },
+  {
+   "claim": "Default rewards per dataset",
+   "source": "pg_rewards",
+   "quote": "\"toy-json\": [\"json_exact\", \"json_partial\"], \"gsm8k\": [\"gsm8k_answer\", \"gsm8k_format\"]",
+   "in": [
+    "`toy-json` defaults to `json_exact` + `json_partial`, and `gsm8k` to `gsm8k_answer` + `gsm8k_format`"
+   ]
+  },
+  {
+   "claim": "exact_match ignores case, whitespace, final punctuation",
+   "source": "pg_rewards",
+   "quote": "1 if the reply equals the reference, ignoring case, surrounding whitespace and final punctuation",
+   "in": [
+    "1 if equal, ignoring case, surrounding whitespace and final punctuation"
+   ]
+  },
+  {
+   "claim": "pg-eval metrics per method",
+   "source": "pg_eval",
+   "quote": "completion loss and perplexity on the eval split (SFT runs) - preference accuracy and mean reward margin, i.e. how often chosen beats rejected (DPO runs) - the mean of each training reward on greedy answers (GRPO runs)",
+   "in": [
+    "**completion loss** and **perplexity** on the reference answers",
+    "**mean of each training reward**"
+   ]
+  },
+  {
+   "claim": "pg-eval uses greedy decoding",
+   "source": "pg_eval",
+   "quote": "do_sample=False",
+   "in": [
+    "Generations use **greedy decoding**"
+   ]
+  },
+  {
+   "claim": "Full fine-tune: no before model",
+   "source": "pg_eval",
+   "quote": "Full fine-tune run: no 'before' model to compare against (evaluate the base with pg-chat)",
+   "in": [
+    "A full fine-tune has no adapter to disable, so `pg-eval` has no \"before\" model to compare against"
+   ]
+  },
+  {
+   "claim": "pg-merge on CPU unquantized",
+   "source": "pg_merge",
+   "quote": "Always merge unquantized on CPU: merging into 4-bit weights is lossy, and CPU avoids GPU memory limits",
+   "in": [
+    "It merges into an **unquantized** copy of the base, **on CPU**",
+    "Merging into 4-bit weights is lossy and CPU avoids GPU memory limits"
+   ]
+  },
+  {
+   "claim": "pg-merge refuses full fine-tunes",
+   "source": "pg_merge",
+   "quote": "has no LoRA adapter (full fine-tunes are already standalone models)",
+   "in": [
+    "A full fine-tune has no adapter to merge. It's already standalone"
+   ]
+  },
+  {
+   "claim": "GGUF conversion",
+   "source": "readme",
+   "quote": "convert it with llama.cpp's convert_hf_to_gguf.py exported/my-model",
+   "in": [
+    "llama.cpp's `convert_hf_to_gguf.py exported/my-model`"
+   ]
+  },
+  {
+   "claim": "HF_HUB_OFFLINE",
+   "source": "readme",
+   "quote": "After the first download, set HF_HUB_OFFLINE=1",
+   "in": [
+    "After the first download, `HF_HUB_OFFLINE=1` lets you work offline"
+   ]
+  },
+  {
+   "claim": "Smoke result loss 0.280 -> 0.008, json_strict 0 -> 1",
+   "source": "readme",
+   "quote": "completion_loss | 0.280 | 0.008 | | json_strict (exact JSON reply) | 0.00 | 1.00",
+   "in": [
+    "takes completion loss from 0.280 to 0.008 and `json_strict` from 0.00 to 1.00"
+   ]
+  }
+ ]
+}

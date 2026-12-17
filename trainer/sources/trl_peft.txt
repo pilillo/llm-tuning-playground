@@ -1,0 +1,407 @@
+# https://huggingface.co/docs/trl/peft_integration fetched 2026-12-17
+PEFT Integration · Hugging Face
+Hugging Face Search models, datasets, users... Ctrl K Models Datasets Spaces Buckets Docs Enterprise Pricing More Website Tasks HuggingChat Container Repos Kernels Collections Organizations Community Blog Posts Daily Papers Hardware Learn Discord Forum GitHub Solutions Team & Enterprise Hugging Face PRO Enterprise Support Inference Providers Inference Endpoints Storage Buckets Log In Sign Up TRL documentation PEFT Integration
+§ TRL
+🏡 View all docs AWS Trainium & Inferentia Accelerate Bitsandbytes CLI Chat UI Dataset viewer Datasets Deploying on AWS Diffusers Google Cloud Google TPUs Gradio Hub Hub Python Library Huggingface.js Inference Endpoints (dedicated) Inference Providers Kernels LeRobot Leaderboards Lighteval Microsoft Azure OpenEnv Optimum PEFT Reachy Mini Safetensors Sentence Transformers TRL Tasks Text Embeddings Inference Tokenizers Trackio Transformers Transformers.js Xet smolagents timm Search documentation main v1.20.0 v1.19.0 v1.18.2 v1.17.1 v1.16.0 v1.15.0 v1.14.2 v1.13.0 v1.12.0 v1.11.0 v1.10.0 v1.9.2 v1.8.0 v1.7.1 v1.6.0 v1.5.1 v1.4.0 v1.3.0 v1.2.0 v1.1.0 v1.0.0 v0.29.1 v0.28.0 v0.27.2 v0.26.2 v0.25.1 v0.24.0 v0.23.1 v0.22.2 v0.21.0 v0.20.0 v0.19.1 v0.18.1 v0.17.0 v0.16.1 v0.15.2 v0.14.0 v0.13.0 v0.12.2 v0.11.4 v0.10.1 v0.9.6 v0.8.6 v0.7.11 v0.6.0 v0.5.0 v0.4.7 v0.3.1 v0.2.1 v0.1.1 AR EN ES FR ID JA KO PT RU TR VI ZH Getting started TRL Installation Quickstart Usage Stats Collection Conceptual Guides Chat Templates Dataset Formats Paper Index Trainers Asynchronous GRPO Distillation DPO GRPO KTO Reward RLOO SFT How-to guides Command Line Interface (CLI) Training using Jobs Customizing the Training Reducing Memory Usage Speeding Up Training Distributing Training Training on AWS Trainium Training on AMD GPUs Training Beyond 1M Tokens Using Trained Models Integrations DeepSpeed Kernels Hub OpenEnv OpenReward PEFT RapidFire AI Trackio Unsloth vLLM Examples Example Overview Community Tutorials LoRA Without Regret API Utilities Chat Template Utilities Data Utilities Script Utilities Callbacks Reward Functions Experimental Join the Hugging Face community and get access to the augmented documentation experience Collaborate on models, datasets and Spaces Faster examples with accelerated inference Switch between documentation themes Sign Up to get started
+Copy page
+§ PEFT Integration
+TRL supports PEFT (Parameter-Efficient Fine-Tuning) methods for memory-efficient model training. PEFT enables fine-tuning large language models by training only a small number of additional parameters while keeping the base model frozen, significantly reducing computational costs and memory requirements. This guide covers how to use PEFT with different TRL trainers, including LoRA, QLoRA, and prompt tuning techniques. For a complete working example, see the SFT with LoRA/QLoRA notebook .
+§ Installation
+To use PEFT with TRL, install the required dependencies: Copied pip install trl[peft] For QLoRA support (4-bit and 8-bit quantization), also install: Copied pip install bitsandbytes
+§ Quick start
+All TRL trainers support PEFT through the peft_config argument. The simplest way to enable PEFT is by using the command-line interface with the --use_peft flag: Copied python trl/scripts/sft.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name trl-lib/Capybara \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--output_dir Qwen2-0.5B-SFT-LoRA Alternatively, you can pass a PEFT config directly in your Python code: Copied from peft import LoraConfig
+from trl import SFTTrainer
+# Configure LoRA
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+)
+# Configure training - note the higher learning rate for LoRA (10x base rate)
+training_args = SFTConfig(
+learning_rate= 2.0e-4 , # 10x the base rate (2.0e-5) for LoRA
+...
+)
+# Create trainer with PEFT
+trainer = SFTTrainer(
+model=model,
+train_dataset=dataset,
+peft_config=peft_config,
+)
+§ Three ways to configure PEFT
+TRL provides three different methods to configure PEFT, each suited for different use cases:
+§ 1. Using CLI flags (simplest)
+The easiest way to enable PEFT is to use the --use_peft flag with the command-line interface. This method is ideal for quick experiments and standard configurations: Copied python trl/scripts/sft.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name trl-lib/Capybara \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--lora_dropout 0.05 \
+--output_dir Qwen2-0.5B-SFT-LoRA Pros : Quick setup, no code required Cons : Limited to LoRA, fewer customization options
+§ 2. Passing peft_config to Trainer (recommended)
+For more control, pass a PEFT configuration directly to the trainer. This is the recommended approach for most use cases: Copied from peft import LoraConfig
+from trl import SFTConfig, SFTTrainer
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+target_modules=[ "q_proj" , "v_proj" , "k_proj" , "o_proj" ],
+)
+trainer = SFTTrainer(
+model=model,
+args=training_args,
+train_dataset=dataset,
+peft_config=peft_config, # Pass config here
+) Pros : Full control, supports all PEFT methods (LoRA, Prompt Tuning, etc.) Cons : Requires Python code
+§ 3. Applying PEFT to model directly (advanced)
+For maximum flexibility, you can apply PEFT to your model before passing it to the trainer: Copied from peft import LoraConfig, get_peft_model
+from transformers import AutoModelForCausalLM
+from trl import SFTConfig, SFTTrainer
+# Load base model
+model = AutoModelForCausalLM.from_pretrained( "Qwen/Qwen2-0.5B" )
+# Apply PEFT configuration
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+)
+model = get_peft_model(model, peft_config)
+# Pass PEFT-wrapped model to trainer
+trainer = SFTTrainer(
+model=model, # Already has PEFT applied
+args=training_args,
+train_dataset=dataset,
+# Note: no peft_config needed here
+) Pros : Maximum control, useful for custom model architectures or complex setups Cons : More verbose, requires understanding of PEFT internals
+§ Learning rate considerations
+When using LoRA or other PEFT methods, you typically need to use a higher learning rate (approximately 10x) compared to full fine-tuning. This is because PEFT methods train only a small fraction of parameters, requiring a larger learning rate to achieve similar parameter updates. Recommended learning rates: Trainer Full Fine-Tuning With LoRA (10x) SFT 2.0e-5 2.0e-4 DPO 5.0e-7 5.0e-6 GRPO 1.0e-6 1.0e-5 Prompt Tuning N/A 1.0e-2 to 3.0e-2 Why 10x? LoRA adapters have significantly fewer trainable parameters than the full model. A higher learning rate compensates for this reduced parameter count, ensuring effective training. For detailed explanation, see this blog post . For additional best practices on using LoRA effectively, refer to the LoRA Without Regret documentation.
+§ PEFT with different trainers
+TRL’s trainers support PEFT configurations for various training paradigms. Below are detailed examples for each major trainer. sft dpo grpo
+§ Supervised Fine-Tuning (SFT)
+The SFTTrainer is used for supervised fine-tuning on instruction datasets.
+§ With LoRA
+Copied python trl/scripts/sft.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name trl-lib/Capybara \
+--learning_rate 2.0e-4 \
+--num_train_epochs 1 \
+--per_device_train_batch_size 2 \
+--gradient_accumulation_steps 8 \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--output_dir Qwen2-0.5B-SFT-LoRA
+§ Python example
+Copied from peft import LoraConfig
+from trl import SFTConfig, SFTTrainer
+# Configure LoRA
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+target_modules=[ "q_proj" , "v_proj" ], # optional: specify target modules
+)
+# Configure training with higher learning rate for LoRA
+training_args = SFTConfig(
+learning_rate= 2.0e-4 , # 10x the base rate for LoRA
+...
+)
+# Create trainer with PEFT config
+trainer = SFTTrainer(
+model= "Qwen/Qwen2-0.5B" , # can pass model name or loaded model
+args=training_args,
+train_dataset=dataset,
+peft_config=peft_config, # pass PEFT config here
+)
+trainer.train()
+§ Direct Preference Optimization (DPO)
+The DPOTrainer implements preference learning from human feedback.
+§ With LoRA
+Copied python trl/scripts/dpo.py \
+--model_name_or_path Qwen/Qwen2-0.5B-Instruct \
+--dataset_name trl-lib/ultrafeedback_binarized \
+--learning_rate 5.0e-6 \
+--per_device_train_batch_size 2 \
+--gradient_accumulation_steps 8 \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--output_dir Qwen2-0.5B-DPO-LoRA
+§ Python example
+Copied from peft import LoraConfig
+from trl import DPOConfig, DPOTrainer
+# Configure LoRA
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+)
+# Configure training with higher learning rate for LoRA
+training_args = DPOConfig(
+learning_rate= 5.0e-6 , # 10x the base rate for DPO with LoRA
+...
+)
+# Create trainer with PEFT config
+trainer = DPOTrainer(
+model= "Qwen/Qwen2-0.5B" , # can pass model name or loaded model
+args=training_args,
+train_dataset=dataset,
+peft_config=peft_config, # pass PEFT config here
+)
+trainer.train() Note: When using PEFT with DPO, you don’t need to provide a separate reference model ( ref_model ). The trainer automatically uses the frozen base model as the reference.
+§ Group Relative Policy Optimization (GRPO)
+The GRPOTrainer optimizes policies using group-based rewards. accuracy_reward needs math-verify, which you can install with pip install trl[math_verify] .
+§ With LoRA
+Copied python trl/scripts/grpo.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name HuggingFaceH4/Polaris-Dataset-53K \
+--reward_funcs accuracy_reward \
+--learning_rate 1.0e-5 \
+--per_device_train_batch_size 2 \
+--gradient_accumulation_steps 8 \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--output_dir Qwen2-0.5B-GRPO-LoRA
+§ Python example
+Copied from peft import LoraConfig
+from trl import GRPOConfig, GRPOTrainer
+from trl.rewards import accuracy_reward
+# Configure LoRA
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+)
+# Configure training with higher learning rate for LoRA
+training_args = GRPOConfig(
+learning_rate= 1.0e-5 , # 10x the base rate for GRPO with LoRA
+...
+)
+# Create trainer with PEFT config
+trainer = GRPOTrainer(
+model= "Qwen/Qwen2-0.5B" , # can pass model name or loaded model
+reward_funcs=accuracy_reward,
+args=training_args,
+train_dataset=dataset,
+peft_config=peft_config, # pass PEFT config here
+)
+trainer.train()
+§ QLoRA: Quantized Low-Rank Adaptation
+QLoRA combines 4-bit quantization with LoRA to enable fine-tuning of very large models on consumer hardware. This technique can reduce memory requirements by up to 4x compared to standard LoRA.
+§ How QLoRA works
+4-bit Quantization : The base model is loaded in 4-bit precision using bitsandbytes Frozen Weights : The quantized model weights remain frozen during training LoRA Adapters : Only the LoRA adapter parameters are trained in higher precision Memory Efficiency : Enables fine-tuning of models like Llama-70B on a single consumer GPU
+§ Using QLoRA with TRL
+Simply combine load_in_4bit=True with PEFT configuration:
+§ Command line
+Copied python trl/scripts/sft.py \
+--model_name_or_path meta-llama/Llama-2-7b-hf \
+--dataset_name trl-lib/Capybara \
+--load_in_4bit \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--per_device_train_batch_size 1 \
+--gradient_accumulation_steps 16 \
+--output_dir Llama-2-7b-QLoRA
+§ Python example
+Pass the quantization_config directly to the trainer alongside peft_config — the trainer loads and quantizes the model for you. The same quantization_config argument is available on SFTTrainer , DPOTrainer , GRPOTrainer , and RLOOTrainer . Copied import torch
+from peft import LoraConfig
+from transformers import BitsAndBytesConfig
+from trl import SFTConfig, SFTTrainer
+# Configure 4-bit quantization
+bnb_config = BitsAndBytesConfig(
+load_in_4bit= True ,
+bnb_4bit_quant_type= "nf4" ,
+bnb_4bit_compute_dtype=torch.bfloat16,
+bnb_4bit_use_double_quant= True ,
+)
+# Configure LoRA
+peft_config = LoraConfig(
+r= 32 ,
+lora_alpha= 16 ,
+lora_dropout= 0.05 ,
+bias= "none" ,
+task_type= "CAUSAL_LM" ,
+)
+# Configure training with higher learning rate for LoRA
+training_args = SFTConfig(
+learning_rate= 2.0e-4 , # 10x the base rate for QLoRA
+...
+)
+# Create trainer with quantization and PEFT config
+trainer = SFTTrainer(
+model= "meta-llama/Llama-2-7b-hf" ,
+args=training_args,
+train_dataset=dataset,
+quantization_config=bnb_config,
+peft_config=peft_config,
+)
+trainer.train()
+§ QLoRA configuration options
+The BitsAndBytesConfig provides several options to optimize memory and performance: Copied import torch
+from transformers import BitsAndBytesConfig
+bnb_config = BitsAndBytesConfig(
+load_in_4bit= True ,
+bnb_4bit_quant_type= "nf4" , # or "fp4"
+bnb_4bit_compute_dtype=torch.bfloat16, # Compute dtype for 4-bit base models
+bnb_4bit_use_double_quant= True , # Nested quantization for additional memory savings
+) Configuration Parameters: bnb_4bit_quant_type : Quantization data type ( "nf4" or "fp4" ). NF4 is recommended. bnb_4bit_compute_dtype : The dtype used for computation. Use bfloat16 for better training stability. bnb_4bit_use_double_quant : Enable nested quantization to save additional ~0.4 bits per parameter.
+§ 8-bit quantization
+For slightly higher precision with reduced memory savings, you can use 8-bit quantization: Copied from transformers import BitsAndBytesConfig, AutoModelForCausalLM
+bnb_config = BitsAndBytesConfig(load_in_8bit= True )
+model = AutoModelForCausalLM.from_pretrained(
+"meta-llama/Llama-2-7b-hf" ,
+quantization_config=bnb_config,
+device_map= "auto" ,
+) Or via command line: Copied python trl/scripts/sft.py \
+--model_name_or_path meta-llama/Llama-2-7b-hf \
+--load_in_8bit \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16
+§ Pre-quantized checkpoints
+Some checkpoints are released quantized, like gpt-oss in MXFP4 or Mistral Medium 3.5 in FP8. These weights can’t be trained in place, so when you pass such a checkpoint by name, the trainer loads it dequantized, with or without a peft_config . The model then takes the memory of its dequantized weights, for example about 42 GB in bfloat16 for gpt-oss-20b, against 13 GB for its MXFP4 checkpoint. To load it in bfloat16, as for any other model: Copied from trl import SFTConfig
+training_args = SFTConfig(model_init_kwargs={ "dtype" : "bfloat16" }) FP8 checkpoints require transformers 5.0.0 or later.
+§ Prompt tuning
+Prompt tuning is another PEFT technique that learns soft prompts (continuous embeddings) prepended to the input, while keeping the entire model frozen. This is particularly effective for large models.
+§ How prompt tuning works
+Virtual Tokens : Adds learnable continuous embeddings (virtual tokens) to the input Frozen Model : The entire base model remains frozen Task-Specific Prompts : Each task learns its own prompt embeddings Extreme Efficiency : Only the prompt embeddings are trained (typically 8-20 tokens)
+§ Using prompt tuning with TRL
+Copied from peft import PromptTuningConfig, PromptTuningInit, TaskType
+from trl import SFTConfig, SFTTrainer
+# Configure Prompt Tuning
+peft_config = PromptTuningConfig(
+task_type=TaskType.CAUSAL_LM,
+prompt_tuning_init=PromptTuningInit.TEXT,
+num_virtual_tokens= 8 ,
+prompt_tuning_init_text= "Classify if the tweet is a complaint or not:" ,
+tokenizer_name_or_path= "Qwen/Qwen2-0.5B" ,
+)
+# Configure training with higher learning rate for Prompt Tuning
+training_args = SFTConfig(
+learning_rate= 2.0e-2 , # Prompt Tuning typically uses 1e-2 to 3e-2
+...
+)
+# Create trainer with PEFT config
+trainer = SFTTrainer(
+model=model,
+args=training_args,
+train_dataset=dataset,
+peft_config=peft_config, # pass PEFT config here
+)
+trainer.train()
+§ Prompt tuning configuration
+Copied from peft import PromptTuningConfig, PromptTuningInit, TaskType
+peft_config = PromptTuningConfig(
+task_type=TaskType.CAUSAL_LM, # Task type
+prompt_tuning_init=PromptTuningInit.TEXT, # Initialize from text
+num_virtual_tokens= 8 , # Number of virtual tokens
+prompt_tuning_init_text= "Your initialization text here" ,
+tokenizer_name_or_path= "model_name" ,
+) Configuration Parameters: task_type : The task type ( TaskType.CAUSAL_LM for language modeling) prompt_tuning_init : Initialization method ( TEXT , RANDOM ) num_virtual_tokens : Number of virtual tokens to prepend (typically 8-20) prompt_tuning_init_text : Text to initialize the virtual tokens (when using TEXT init) tokenizer_name_or_path : Tokenizer for initializing from text
+§ Prompt tuning vs LoRA
+Feature Prompt Tuning LoRA Parameters Trained ~0.001% ~0.1-1% Memory Usage Minimal Low Training Speed Fastest Fast Model Modification None Adapter layers Best For Large models, many tasks General fine-tuning Learning Rate Higher (1e-2 to 3e-2) Standard (1e-4 to 3e-4)
+§ Advanced PEFT configurations
+§ LoRA configuration parameters
+Copied from peft import LoraConfig
+peft_config = LoraConfig(
+r= 16 , # LoRA rank
+lora_alpha= 32 , # LoRA scaling factor
+lora_dropout= 0.05 , # Dropout probability
+bias= "none" , # Bias training strategy
+task_type= "CAUSAL_LM" , # Task type
+target_modules=[ "q_proj" , "v_proj" ], # Modules to apply LoRA
+modules_to_save= None , # Additional modules to train
+) Key Parameters: r : LoRA rank (typical values: 8, 16, 32, 64). Higher rank = more parameters but potentially better performance. lora_alpha : Scaling factor (typically 2x the rank). Controls the magnitude of LoRA updates. lora_dropout : Dropout probability for LoRA layers (typical: 0.05-0.1). target_modules : Which modules to apply LoRA to. Common choices: ["q_proj", "v_proj"] : Attention query and value (memory efficient) ["q_proj", "k_proj", "v_proj", "o_proj"] : All attention projections ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"] : All linear layers modules_to_save : Additional modules to fully train (e.g., ["embed_tokens", "lm_head"] )
+§ Target module selection
+You can specify which modules to apply LoRA to. Common patterns: Copied # Minimal (most memory efficient)
+target_modules=[ "q_proj" , "v_proj" ]
+# Attention only
+target_modules=[ "q_proj" , "k_proj" , "v_proj" , "o_proj" ]
+# All linear layers (best performance, more memory)
+target_modules=[ "q_proj" , "k_proj" , "v_proj" , "o_proj" , "gate_proj" , "up_proj" , "down_proj" ]
+§ Using command-line arguments
+TRL scripts accept PEFT parameters via command line: Copied python trl/scripts/sft.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name trl-lib/Capybara \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 \
+--lora_dropout 0.05 \
+--lora_target_modules q_proj v_proj \
+--output_dir output Available flags: --use_peft : Enable PEFT --lora_r : LoRA rank (default: 16) --lora_alpha : LoRA alpha (default: 32) --lora_dropout : LoRA dropout (default: 0.05) --lora_target_modules : Target modules (space-separated) --lora_modules_to_save : Additional modules to train --use_rslora : Enable Rank-Stabilized LoRA --use_dora : Enable Weight-Decomposed LoRA (DoRA) --load_in_4bit : Enable 4-bit quantization (QLoRA) --load_in_8bit : Enable 8-bit quantization
+§ Saving and loading PEFT models
+§ Saving
+After training, save your PEFT adapters: Copied # Save the adapters
+trainer.save_model( "path/to/adapters" )
+# Or manually
+model.save_pretrained( "path/to/adapters" ) This saves only the adapter weights (~few MB) rather than the full model (~several GB).
+§ Loading
+Load a PEFT model for inference: Copied from transformers import AutoModelForCausalLM
+from peft import PeftModel
+# Load base model
+base_model = AutoModelForCausalLM.from_pretrained( "Qwen/Qwen2-0.5B" )
+# Load PEFT adapters
+model = PeftModel.from_pretrained(base_model, "path/to/adapters" )
+# Optionally merge adapters into base model for faster inference
+model = model.merge_and_unload()
+§ Pushing to Hub
+You can easily share your PEFT adapters on the Hugging Face Hub: Copied # Push adapters to Hub
+model.push_to_hub( "username/model-name-lora" )
+# Load from Hub
+from peft import PeftModel
+model = PeftModel.from_pretrained(base_model, "username/model-name-lora" )
+§ Multi-GPU training
+PEFT works seamlessly with TRL’s multi-GPU support: Copied torchrun --nproc_per_node 8 trl/scripts/sft.py \
+--model_name_or_path Qwen/Qwen2-0.5B \
+--dataset_name trl-lib/Capybara \
+--use_peft \
+--lora_r 32 \
+--lora_alpha 16 For QLoRA with multiple GPUs, the base model is automatically sharded: Copied torchrun --nproc_per_node 8 trl/scripts/sft.py \
+--model_name_or_path meta-llama/Llama-2-70b-hf \
+--load_in_4bit \
+--use_peft \
+--lora_r 32
+§ Naive pipeline parallelism (NPP) for large models
+For very large models (>60B parameters), TRL supports Naive Pipeline Parallelism (NPP), which distributes the model and adapters across multiple GPUs. The activations and gradients are communicated across GPUs, supporting both int8 and other data types. How to Use NPP Load your model with a custom device_map to split it across multiple devices: Copied from transformers import AutoModelForCausalLM
+from peft import LoraConfig
+# Create custom device map (see accelerate documentation)
+device_map = {
+"model.embed_tokens" : 0 ,
+"model.layers.0" : 0 ,
+# ... distribute layers across GPUs
+"lm_head" : 0 , # Must be on GPU 0
+}
+model = AutoModelForCausalLM.from_pretrained(
+"meta-llama/Llama-2-70b-hf" ,
+device_map=device_map,
+peft_config=lora_config,
+) Keep the lm_head module on the first GPU (device 0) to avoid errors See this tutorial on device maps for proper configuration Run training scripts directly (not with torchrun ): python script.py Data Parallelism is not yet supported with NPP
+§ Resources
+§ TRL examples and notebooks
+SFT with LoRA/QLoRA Notebook - Complete working example showing both LoRA and QLoRA implementations TRL Examples Directory - Collection of training scripts demonstrating PEFT with different trainers TRL Cookbook Recipes - Step-by-step guides for common PEFT training scenarios
+§ Documentation
+PEFT Documentation - Official PEFT library documentation TRL Documentation - Complete TRL documentation with trainer guides LoRA Without Regret - Best practices for using LoRA effectively
+§ Research papers
+LoRA Paper - Original LoRA methodology and results QLoRA Paper - Efficient finetuning with 4-bit quantization Prompt Tuning Paper - The Power of Scale for Parameter-Efficient Prompt Tuning Update on GitHub
+← OpenReward RapidFire AI → PEF T Integration Installation Quick start Three ways to configure PEFT 1. Using CL I flags (simplest) 2. Passing peft_config to Trainer (recommended) 3. Applying PEF T to model directly (advanced) Learning rate considerations PEF T with different trainers Supervised Fine- Tuning (SF T) With LoRA Python example Direct Preference Optimization (DP O) With LoRA Python example Group Relative Policy Optimization (GRP O) With LoRA Python example Q LoR A: Quantized Low- Rank Adaptation How Q LoR A works Using Q LoR A with TRL Command line Python example Q LoR A configuration options 8-bit quantization Pre-quantized checkpoints Prompt tuning How prompt tuning works Using prompt tuning with TRL Prompt tuning configuration Prompt tuning vs LoRA Advanced PEF T configurations LoR A configuration parameters Target module selection Using command-line arguments Saving and loading PEF T models Saving Loading Pushing to Hub Multi-GP U training Naive pipeline parallelism (NP P) for large models Resources TR L examples and notebooks Documentation Research papers

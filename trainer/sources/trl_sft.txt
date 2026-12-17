@@ -1,0 +1,302 @@
+# https://huggingface.co/docs/trl/sft_trainer fetched 2026-12-17
+SFT Trainer · Hugging Face
+Hugging Face Search models, datasets, users... Ctrl K Models Datasets Spaces Buckets Docs Enterprise Pricing More Website Tasks HuggingChat Container Repos Kernels Collections Organizations Community Blog Posts Daily Papers Hardware Learn Discord Forum GitHub Solutions Team & Enterprise Hugging Face PRO Enterprise Support Inference Providers Inference Endpoints Storage Buckets Log In Sign Up TRL documentation SFT Trainer
+§ TRL
+🏡 View all docs AWS Trainium & Inferentia Accelerate Bitsandbytes CLI Chat UI Dataset viewer Datasets Deploying on AWS Diffusers Google Cloud Google TPUs Gradio Hub Hub Python Library Huggingface.js Inference Endpoints (dedicated) Inference Providers Kernels LeRobot Leaderboards Lighteval Microsoft Azure OpenEnv Optimum PEFT Reachy Mini Safetensors Sentence Transformers TRL Tasks Text Embeddings Inference Tokenizers Trackio Transformers Transformers.js Xet smolagents timm Search documentation main v1.20.0 v1.19.0 v1.18.2 v1.17.1 v1.16.0 v1.15.0 v1.14.2 v1.13.0 v1.12.0 v1.11.0 v1.10.0 v1.9.2 v1.8.0 v1.7.1 v1.6.0 v1.5.1 v1.4.0 v1.3.0 v1.2.0 v1.1.0 v1.0.0 v0.29.1 v0.28.0 v0.27.2 v0.26.2 v0.25.1 v0.24.0 v0.23.1 v0.22.2 v0.21.0 v0.20.0 v0.19.1 v0.18.1 v0.17.0 v0.16.1 v0.15.2 v0.14.0 v0.13.0 v0.12.2 v0.11.4 v0.10.1 v0.9.6 v0.8.6 v0.7.11 v0.6.0 v0.5.0 v0.4.7 v0.3.1 v0.2.1 v0.1.1 AR EN ES FR ID JA KO PT RU TR VI ZH Getting started TRL Installation Quickstart Usage Stats Collection Conceptual Guides Chat Templates Dataset Formats Paper Index Trainers Asynchronous GRPO Distillation DPO GRPO KTO Reward RLOO SFT How-to guides Command Line Interface (CLI) Training using Jobs Customizing the Training Reducing Memory Usage Speeding Up Training Distributing Training Training on AWS Trainium Training on AMD GPUs Training Beyond 1M Tokens Using Trained Models Integrations DeepSpeed Kernels Hub OpenEnv OpenReward PEFT RapidFire AI Trackio Unsloth vLLM Examples Example Overview Community Tutorials LoRA Without Regret API Utilities Chat Template Utilities Data Utilities Script Utilities Callbacks Reward Functions Experimental Join the Hugging Face community and get access to the augmented documentation experience Collaborate on models, datasets and Spaces Faster examples with accelerated inference Switch between documentation themes Sign Up to get started
+Copy page
+§ SFT Trainer
+§ Overview
+TRL supports the Supervised Fine-Tuning (SFT) Trainer for training language models. SFTTrainer doesn’t natively support diffusion models like DiffusionGemma, but it can be easily extended to do so, see the block-diffusion SFT example . This post-training method was contributed by Younes Belkada .
+§ Quick start
+This example demonstrates how to train a language model using the SFTTrainer from TRL. We train a Qwen 3 0.6B model on the Capybara dataset , a compact, diverse multi-turn dataset to benchmark reasoning and generalization. Copied from trl import SFTTrainer
+from datasets import load_dataset
+trainer = SFTTrainer(
+model= "Qwen/Qwen3-0.6B" ,
+train_dataset=load_dataset( "trl-lib/Capybara" , split= "train" ),
+)
+trainer.train()
+§ Expected dataset type and format
+SFT supports both language modeling and prompt-completion datasets. The SFTTrainer is compatible with both standard and conversational dataset formats. When provided with a conversational dataset, the trainer will automatically apply the chat template to the dataset. Copied # Standard language modeling
+{ "text" : "The sky is blue." }
+# Conversational language modeling
+{ "messages" : [{ "role" : "user" , "content" : "What color is the sky?" },
+{ "role" : "assistant" , "content" : "It is blue." }]}
+# Standard prompt-completion
+{ "prompt" : "The sky is" ,
+"completion" : " blue." }
+# Conversational prompt-completion
+{ "prompt" : [{ "role" : "user" , "content" : "What color is the sky?" }],
+"completion" : [{ "role" : "assistant" , "content" : "It is blue." }]} If your dataset is not in one of these formats, you can preprocess it to convert it into the expected format. Here is an example with the FreedomIntelligence/medical-o1-reasoning-SFT dataset: Copied from datasets import load_dataset
+dataset = load_dataset( "FreedomIntelligence/medical-o1-reasoning-SFT" , "en" )
+def preprocess_function ( example ):
+return {
+"prompt" : [{ "role" : "user" , "content" : example[ "Question" ]}],
+"completion" : [
+{ "role" : "assistant" , "content" : f"<think> {example[ 'Complex_CoT' ]} </think> {example[ 'Response' ]} " }
+],
+}
+dataset = dataset. map (preprocess_function, remove_columns=[ "Question" , "Response" , "Complex_CoT" ])
+print ( next ( iter (dataset[ "train" ]))) Copied {
+"prompt" : [
+{
+"content" : "Given the symptoms of sudden weakness in the left arm and leg, recent long-distance travel, and the presence of swollen and tender right lower leg, what specific cardiac abnormality is most likely to be found upon further evaluation that could explain these findings?" ,
+"role" : "user" ,
+}
+] ,
+"completion" : [
+{
+"content" : "<think>Okay, let's see what's going on here. We've got sudden weakness [...] clicks into place!</think>The specific cardiac abnormality most likely to be found in [...] the presence of a PFO facilitating a paradoxical embolism." ,
+"role" : "assistant" ,
+}
+] ,
+}
+§ Looking deeper into the SFT method
+Supervised Fine-Tuning (SFT) is the simplest and most commonly used method to adapt a language model to a target dataset. The model is trained in a fully supervised fashion using pairs of input and output sequences. The goal is to minimize the negative log-likelihood (NLL) of the target sequence, conditioning on the input. This section breaks down how SFT works in practice, covering the key steps: preprocessing , tokenization and loss computation .
+§ Preprocessing and tokenization
+During training, each example is expected to contain a text field or a (prompt, completion) pair, depending on the dataset format. For more details on the expected formats, see Dataset formats .
+The SFTTrainer tokenizes each input using the model’s tokenizer. If both prompt and completion are provided separately, they are concatenated before tokenization.
+§ Computing the loss
+The loss used in SFT is the token-level cross-entropy loss , defined as: L SFT ( θ ) = − ∑ t = 1 T log ⁡ p θ ( y t ∣ y < t ) ,
+\mathcal{L}_{\text{SFT}}(\theta) = - \sum_{t=1}^{T} \log p_\theta(y_t \mid y_{<t}),
+L SFT ​ ( θ ) = − t = 1 ∑ T ​ lo g p θ ​ ( y t ​ ∣ y < t ​ ) , where y t y_t y t ​ is the target token at timestep t t t , and the model is trained to predict the next token given the previous ones. In practice, padding tokens are masked out during loss computation. The paper On the Generalization of SFT: A Reinforcement Learning Perspective with Reward Rectification proposes an alternative loss function, called Dynamic Fine-Tuning (DFT) , which aims to improve generalization by rectifying the reward signal. This method can be enabled by setting loss_type="dft" in the SFTConfig . For more details, see Paper Index - Dynamic Fine-Tuning .
+§ Label shifting and masking
+During training, the loss is computed using a one-token shift : the model is trained to predict each token in the sequence based on all previous tokens. Specifically, the input sequence is shifted right by one position to form the target labels.
+Padding tokens (if present) are ignored in the loss computation by applying an ignore index (default: -100 ) to the corresponding positions. This ensures that the loss focuses only on meaningful, non-padding tokens.
+§ Logged metrics
+While training and evaluating, we record the following metrics: global_step : The total number of optimizer steps taken so far. epoch : The current epoch number, based on dataset iteration. num_tokens : The total number of tokens processed so far. loss : The average cross-entropy loss computed over non-masked tokens in the current logging interval. entropy : The average entropy of the model’s predicted token distribution over non-masked tokens. aux_loss : The load-balancing auxiliary loss of a Mixture-of-Experts model, before it is scaled by router_aux_loss_coef and added to the loss. Logged only when the model is a MoE model and router_aux_loss_coef is nonzero. mean_token_accuracy : The proportion of non-masked tokens for which the model’s top-1 prediction matches the ground truth token. learning_rate : The current learning rate, which may change dynamically if a scheduler is used. grad_norm : The L2 norm of the gradients, computed before gradient clipping.
+§ Customization
+§ Model initialization
+You can directly pass the kwargs of the from_pretrained() method to the SFTConfig . For example, if you want to load a model in a different precision, analogous to Copied model = AutoModelForCausalLM.from_pretrained( "Qwen/Qwen3-0.6B" , dtype=torch.bfloat16) you can do so by passing the model_init_kwargs={"dtype": torch.bfloat16} argument to the SFTConfig . Copied from trl import SFTConfig
+training_args = SFTConfig(
+model_init_kwargs={ "dtype" : torch.bfloat16},
+) Note that all keyword arguments of from_pretrained() are supported.
+§ Packing
+SFTTrainer supports example packing , where multiple examples are packed in the same input sequence to increase training efficiency. To enable packing, simply pass packing=True to the SFTConfig constructor. Copied training_args = SFTConfig(packing= True ) For more details on packing, see Packing .
+§ Train on assistant messages only
+To train on assistant messages only, use a conversational dataset and set assistant_only_loss=True in the SFTConfig . This setting ensures that loss is computed only on the assistant responses, ignoring user or system messages. Copied training_args = SFTConfig(assistant_only_loss= True ) This functionality requires the chat template to include {% generation %} and {% endgeneration %} keywords. For known model families (e.g. Qwen3), TRL automatically patches the template when assistant_only_loss=True . See Chat Templates for the full list of bundled training templates. For other models, check that your chat template includes these keywords. See HuggingFaceTB/SmolLM3-3B for an example. With a vision dataset , assistant-only loss requires transformers>=5.18.0 and a conversational language modeling dataset.
+§ Train on completion only
+To train on completion only, use a prompt-completion dataset. By default, the trainer computes the loss on the completion tokens only, ignoring the prompt tokens. If you want to train on the full sequence, set completion_only_loss=False in the SFTConfig . Copied from trl import SFTConfig, SFTTrainer
+from datasets import load_dataset
+# Load a prompt-completion dataset; loss is computed on the completion only by default
+dataset = load_dataset( "trl-lib/kto-mix-14k" , split= "train" )
+trainer = SFTTrainer(
+model= "Qwen/Qwen2.5-0.5B-Instruct" ,
+args=SFTConfig(completion_only_loss= True ), # True by default for prompt-completion datasets
+train_dataset=dataset,
+)
+trainer.train() Training on completion only is compatible with training on assistant messages only. In this case, use a conversational prompt-completion dataset and set assistant_only_loss=True in the SFTConfig .
+§ Train adapters with PEFT
+We support tight integration with 🤗 PEFT library, allowing any user to conveniently train adapters and share them on the Hub, rather than training the entire model. Copied from datasets import load_dataset
+from trl import SFTTrainer
+from peft import LoraConfig
+dataset = load_dataset( "trl-lib/Capybara" , split= "train" )
+trainer = SFTTrainer(
+"Qwen/Qwen3-0.6B" ,
+train_dataset=dataset,
+peft_config=LoraConfig(),
+)
+trainer.train() You can also continue training your PeftModel . For that, first load a PeftModel outside SFTTrainer and pass it directly to the trainer without the peft_config argument being passed. Copied from datasets import load_dataset
+from trl import SFTTrainer
+from peft import AutoPeftModelForCausalLM
+model = AutoPeftModelForCausalLM.from_pretrained( "trl-lib/Qwen3-4B-LoRA" , is_trainable= True )
+dataset = load_dataset( "trl-lib/Capybara" , split= "train" )
+trainer = SFTTrainer(
+model=model,
+train_dataset=dataset,
+)
+trainer.train() When training adapters, you typically use a higher learning rate (≈1e‑4) since only new parameters are being learned. Copied SFTConfig(learning_rate= 1e-4 , ...)
+§ Rapid experimentation for SFT
+RapidFire AI is an open-source experimentation engine that sits on top of TRL and lets you launch multiple SFT configurations at once, even on a single GPU. Instead of trying configurations sequentially, RapidFire lets you see all their learning curves earlier, stop underperforming runs, and clone promising ones with new settings in flight without restarting. For more information, see RapidFire AI Integration .
+§ Train with Unsloth
+Unsloth is an open‑source framework for fine‑tuning and reinforcement learning that trains LLMs (like Llama, Mistral, Gemma, DeepSeek, and more) up to 2× faster with up to 70% less VRAM, while providing a streamlined, Hugging Face–compatible workflow for training, evaluation, and deployment. For more information, see Unsloth Integration .
+§ Instruction tuning example
+Instruction tuning teaches a base language model to follow user instructions and engage in conversations. This requires: Chat template : Defines how to structure conversations into text sequences, including role markers (user/assistant), special tokens, and turn boundaries. Read more about chat templates in Chat templates . Conversational dataset : Contains instruction-response pairs This example shows how to transform the Qwen 3 0.6B Base model into an instruction-following model using the Capybara dataset and a chat template from HuggingFaceTB/SmolLM3-3B . The SFT Trainer automatically handles tokenizer updates and special token configuration. Copied from trl import SFTConfig, SFTTrainer
+from datasets import load_dataset
+trainer = SFTTrainer(
+model= "Qwen/Qwen3-0.6B-Base" ,
+args=SFTConfig(
+output_dir= "Qwen3-0.6B-Instruct" ,
+chat_template_path= "HuggingFaceTB/SmolLM3-3B" ,
+),
+train_dataset=load_dataset( "trl-lib/Capybara" , split= "train" ),
+)
+trainer.train() Some base models, like those from Qwen, have a predefined chat template in the model’s tokenizer. In these cases, it is not necessary to apply clone_chat_template() , as the tokenizer already handles the formatting. The trainer adds the chat template’s end-of-turn token ( <|im_end|> for Qwen) to the stop tokens of the model’s generation config, so the trained model’s responses terminate correctly. Once trained, your model can now follow instructions and engage in conversations using its new chat template. Copied >>> from transformers import pipeline
+>>> pipe = pipeline( "text-generation" , model= "Qwen3-0.6B-Instruct/checkpoint-5000" )
+>>> prompt = "<|im_start|>user\nWhat is the capital of France? Answer in one word.<|im_end|>\n<|im_start|>assistant\n"
+>>> response = pipe(prompt)
+>>> response[ 0 ][ "generated_text" ]
+'<|im_start|>user\nWhat is the capital of France? Answer in one word.<|im_end|>\n<|im_start|>assistant\nThe capital of France is Paris.' Alternatively, use the structured conversation format (recommended): Copied >>> prompt = [{ "role" : "user" , "content" : "What is the capital of France? Answer in one word." }]
+>>> response = pipe(prompt)
+>>> response[ 0 ][ "generated_text" ]
+[{ 'role' : 'user' , 'content' : 'What is the capital of France? Answer in one word.' }, { 'role' : 'assistant' , 'content' : 'The capital of France is Paris.' }]
+§ Tool calling with SFT
+The SFTTrainer fully supports fine-tuning models with tool calling capabilities. In this case, each dataset example should include: The conversation messages, including any tool calls ( tool_calls ) and tool responses ( tool role messages) The list of available tools in the tools column, typically provided as JSON schemas For details on the expected dataset structure, see the Dataset Format — Tool Calling section.
+§ Training vision language models
+SFTTrainer fully supports training Vision-Language Models (VLMs). To train a VLM, provide a dataset with either an image column (single image per sample) or an images column (list of images per sample). For more information on the expected dataset structure, see the Dataset Format — Vision Dataset section.
+An example of such a dataset is the LLaVA Instruct Mix . Copied from trl import SFTConfig, SFTTrainer
+from datasets import load_dataset
+trainer = SFTTrainer(
+model= "Qwen/Qwen2.5-VL-3B-Instruct" ,
+args=SFTConfig(max_length= None ),
+train_dataset=load_dataset( "trl-lib/llava-instruct-mix" , split= "train" ),
+)
+trainer.train() For VLMs, truncating may remove image tokens, leading to errors during training. To avoid this, set max_length=None in the SFTConfig . This allows the model to process the full sequence length without truncating image tokens. Copied SFTConfig(max_length= None , ...) Only use max_length when you’ve verified that truncation won’t remove image tokens for the entire dataset.
+§ SFTTrainer
+§ class trl. SFTTrainer
+< source > ( model : str | PreTrainedModel | PeftModel args : trl.trainer.sft_config.SFTConfig | transformers.training_args.TrainingArguments | None = None data_collator : collections.abc.Callable[[list[typing.Any]], dict[str, typing.Any]] | None = None train_dataset : datasets.arrow_dataset.Dataset | datasets.iterable_dataset.IterableDataset | None = None eval_dataset : datasets.arrow_dataset.Dataset | datasets.iterable_dataset.IterableDataset | datasets.dataset_dict.DatasetDict | datasets.dataset_dict.IterableDatasetDict | dict[str, datasets.arrow_dataset.Dataset | datasets.iterable_dataset.IterableDataset] | None = None processing_class : transformers.tokenization_utils_base.PreTrainedTokenizerBase | transformers.processing_utils.ProcessorMixin | None = None compute_loss_func : collections.abc.Callable | None = None compute_metrics : collections.abc.Callable[[transformers.trainer_utils.EvalPrediction], dict] | None = None callbacks : list[transformers.trainer_callback.TrainerCallback] | None = None optimizers : tuple[typing.Optional[torch.optim.Optimizer], typing.Optional[torch.optim.lr_scheduler.LambdaLR]] = (None, None) optimizer_cls_and_kwargs : tuple[type[torch.optim.Optimizer], dict[str, typing.Any]] | None = None preprocess_logits_for_metrics : collections.abc.Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None quantization_config : BitsAndBytesConfig | None = None peft_config : PeftConfig | None = None formatting_func : collections.abc.Callable[[dict], str] | None = None ) Parameters model ( str or PreTrainedModel or PeftModel ) —
+Model to be trained. Can be either:
+A string, being the model id of a pretrained model hosted inside a model repo on huggingface.co, or a
+path to a directory containing model weights saved using
+save_pretrained , e.g., './my_model_directory/' . The model is loaded
+using <ModelArchitecture>.from_pretrained (where <ModelArchitecture> is derived from the model
+config) with the keyword arguments in args.model_init_kwargs . If dtype is not specified in
+args.model_init_kwargs , it defaults to float32 . This differs from
+from_pretrained , where (since Transformers v5) the dtype is inferred
+from the model config.
+A PreTrainedModel object. Only causal language models are supported.
+A PeftModel object. Only causal language models are supported.
+args ( SFTConfig , optional ) —
+Configuration for this trainer. If None , a default configuration is used. data_collator ( DataCollator , optional ) —
+Function to use to form a batch from a list of elements of the processed train_dataset or eval_dataset .
+Will default to DataCollatorForLanguageModeling , or to
+DataCollatorForVisionLanguageModeling if the dataset contains images. train_dataset ( Dataset or IterableDataset ) —
+Dataset to use for training. This trainer supports both language modeling type and
+prompt-completion type. The format of the samples can be either:
+Standard : Each sample contains plain text.
+Conversational : Each sample contains structured messages (e.g., role
+and content).
+The trainer also supports pre-tokenized datasets, recognized by a required input_ids column. An optional
+labels column ( -100 on tokens excluded from the loss) is used as is if present; otherwise labels are
+built from the optional assistant_masks / completion_mask columns (which are folded in then dropped,
+completion_mask only when completion_only_loss=True ), or default to a copy of input_ids . Sequences
+are truncated to max_length during preparation. With skip_prepare_dataset=True , preparation is skipped
+and the collator is expected to handle the dataset as is.
+When train_dataset is an IterableDataset (e.g. a streaming dataset), max_steps must be
+set in the training arguments, since its length cannot be inferred and the total number of training steps
+is required to bound the training loop and configure the learning rate scheduler. eval_dataset ( Dataset , IterableDataset , DatasetDict , IterableDatasetDict or dict[str, Dataset | IterableDataset] , optional ) —
+Dataset to use for evaluation. It must meet the same requirements as train_dataset . processing_class ( PreTrainedTokenizerBase or ProcessorMixin , optional ) —
+Processing class used to process the data. If None , the processing class is loaded from the model’s name
+with from_pretrained . A padding token, tokenizer.pad_token , must be set.
+If the processing class has not set a padding token, tokenizer.eos_token will be used as the default. compute_loss_func ( Callable , optional ) —
+A function that accepts the model outputs, the labels, and the number of items in the entire accumulated
+batch (batch_size * gradient_accumulation_steps) and returns the loss. This is deprecated and will be
+removed in v2.0.0: subclass SFTTrainer and override compute_loss instead. compute_metrics ( Callable[[EvalPrediction], dict] , optional ) —
+The function that will be used to compute metrics at evaluation. Must take a
+EvalPrediction and return a dictionary string to metric values. When passing
+SFTConfig with batch_eval_metrics set to True , your compute_metrics function must take a boolean
+compute_result argument. This will be triggered after the last eval batch to signal that the function
+needs to calculate and return the global summary statistics rather than accumulating the batch-level
+statistics. The logits it receives are recomputed with an extra forward pass. This is deprecated and will
+be removed in v2.0.0. callbacks (list of TrainerCallback , optional ) —
+List of callbacks to customize the training loop. Will add those to the list of default callbacks detailed
+in here .
+If you want to remove one of the default callbacks used, use the remove_callback
+method. optimizers ( tuple[torch.optim.Optimizer | None, torch.optim.lr_scheduler.LambdaLR | None] , optional , defaults to (None, None) ) —
+A tuple containing the optimizer and the scheduler to use. Will default to an instance of AdamW on your
+model and a scheduler given by get_linear_schedule_with_warmup controlled by args . optimizer_cls_and_kwargs ( tuple[type[torch.optim.Optimizer], dict[str, Any]] , optional ) —
+A tuple containing the optimizer class and keyword arguments to use. Overrides optim and optim_args in
+args . Incompatible with the optimizers argument.
+Unlike optimizers , this argument avoids the need to place model parameters on the correct devices before
+initializing the Trainer. preprocess_logits_for_metrics ( Callable[[torch.Tensor, torch.Tensor], torch.Tensor] , optional ) —
+A function that preprocess the logits right before caching them at each evaluation step. Must take two
+tensors, the logits and the labels, and return the logits once processed as desired. The modifications made
+by this function will be reflected in the predictions received by compute_metrics .
+Note that the labels (second parameter) will be None if the dataset does not have them. quantization_config ( BitsAndBytesConfig , optional ) —
+Quantization configuration used when loading the model from a model identifier. Combine with peft_config
+for QLoRA training. Ignored if the model is already instantiated. peft_config ( PeftConfig , optional ) —
+PEFT configuration used to wrap the model. If None , the model is not wrapped. formatting_func ( Callable , optional ) —
+Formatting function applied to the dataset before tokenization. Applying the formatting function explicitly
+converts the dataset into a language modeling type. Trainer for Supervised Fine-Tuning (SFT) method. This class is a wrapper around the Trainer class and inherits all of its attributes and methods. Example: Copied >>> from trl import SFTTrainer
+>>> from datasets import load_dataset
+>>> dataset = load_dataset( "roneneldan/TinyStories" , split= "train[:1%]" )
+>>> trainer = SFTTrainer(
+... model= "Qwen/Qwen2.5-0.5B-Instruct" ,
+... train_dataset=dataset,
+... )
+>>> trainer.train()
+§ train
+< source > ( resume_from_checkpoint : str | bool | None = None trial : optuna.Trial | dict[str, Any] | None = None ignore_keys_for_eval : list[str] | None = None ) → ~trainer_utils.TrainOutput Parameters resume_from_checkpoint ( str or bool , optional ) —
+If a str , local path to a saved checkpoint as saved by a previous instance of Trainer . If a
+bool and equals True , load the last checkpoint in args.output_dir as saved by a previous instance
+of Trainer . If present, training will resume from the model/optimizer/scheduler states loaded here. trial ( optuna.Trial or dict[str, Any] , optional ) —
+The trial run or the hyperparameter dictionary for hyperparameter search. ignore_keys_for_eval ( list[str] , optional ) —
+A list of keys in the output of your model (if it is a dictionary) that should be ignored when
+gathering predictions for evaluation during the training. Returns
+~trainer_utils.TrainOutput
+Object containing the global step count, training loss, and metrics.
+Main training entry point.
+§ save_model
+< source > ( output_dir : str | None = None _internal_call : bool = False ) Will save the model, so you can reload it using from_pretrained() . Will only save from the main process.
+§ push_to_hub
+< source > ( commit_message : str | None = 'End of training' blocking : bool = True token : str | None = None revision : str | None = None private : bool | None = None **kwargs ) Parameters commit_message ( str , optional , defaults to "End of training" ) —
+Message to commit while pushing. blocking ( bool , optional , defaults to True ) —
+Whether the function should return only when the git push has finished. token ( str , optional , defaults to None ) —
+Token with write permission to overwrite Trainer’s original args. revision ( str , optional ) —
+The git revision to commit from. Defaults to the head of the “main” branch. private ( bool , optional ) —
+Whether to make the repo private when it is created. Defaults to args.hub_private_repo . Has no
+effect if the repo already exists. kwargs ( dict[str, Any] , optional ) —
+Additional keyword arguments passed along to ~Trainer.create_model_card . Upload self.model and self.processing_class to the 🤗 model hub on the repo self.args.hub_model_id .
+§ SFTConfig
+§ class trl. SFTConfig
+< source > ( output_dir : str | None = None per_device_train_batch_size : int = 8 num_train_epochs : float = 3.0 max_steps : int = -1 learning_rate : float = 2e-05 lr_scheduler_type : transformers.trainer_utils.SchedulerType | str = 'linear' lr_scheduler_kwargs : dict | str | None = None warmup_steps : float = 0 optim : transformers.training_args.OptimizerNames | str = 'adamw_torch_fused' optim_args : str | None = None weight_decay : float = 0.0 adam_beta1 : float = 0.9 adam_beta2 : float = 0.999 adam_epsilon : float = 1e-08 optim_target_modules : None | str | list[str] = None gradient_accumulation_steps : int = 1 average_tokens_across_devices : bool = True max_grad_norm : float = 1.0 label_smoothing_factor : float = 0.0 bf16 : bool | None = None fp16 : bool = False bf16_full_eval : bool = False fp16_full_eval : bool = False tf32 : bool | None = None activation_checkpointing : bool | None = None activation_checkpointing_kwargs : dict[str, typing.Any] | str | None = None gradient_checkpointing : bool | None = None gradient_checkpointing_kwargs : dict[str, typing.Any] | str | None = None torch_compile : bool = False torch_compile_backend : str | None = None torch_compile_mode : str | None = None use_liger_kernel : bool = False liger_kernel_config : dict[str, bool] | None = None use_cache : bool = False neftune_noise_alpha : float | None = None torch_empty_cache_steps : int | None = None auto_find_batch_size : bool = False logging_strategy : transformers.trainer_utils.IntervalStrategy | str = 'steps' logging_steps : float = 10 logging_first_step : bool = False log_on_each_node : bool = True logging_nan_inf_filter : bool = True include_num_input_tokens_seen : str | bool = 'no' log_level : str = 'passive' log_level_replica : str = 'warning' disable_tqdm : bool | None = None report_to : None | str | list[str] = 'none' run_name : str | None = None project : str = 'huggingface' trackio_space_id : str | None = None trackio_bucket_id : str | None = None trackio_static_space_id : typing.Union[str, NoneType, typing.Literal[False]] = None eval_strategy : transformers.trainer_utils.IntervalStrategy | str = 'no' eval_steps : float | None = None eval_delay : float = 0 per_device_eval_batch_size : int = 8 prediction_loss_only : bool = False eval_on_start : bool = False eval_do_concat_batches : bool = True eval_use_gather_object : bool = False eval_accumulation_steps : int | None = None include_for_metrics : list[str] = <factory> batch_eval_metrics : bool = False save_only_model : bool = False save_strategy : transformers.trainer_utils.SaveStrategy | str = 'steps' save_steps : float = 500 save_on_each_node : bool = False save_total_limit : int | None = None enable_jit_checkpoint : bool = False push_to_hub : bool = False hub_token : str | None = None hub_private_repo : bool | None = None hub_model_id : str | None = None hub_strategy : transformers.trainer_utils.HubStrategy | str = 'every_save' hub_always_push : bool = False hub_revision : str | None = None load_best_model_at_end : bool = False metric_for_best_model : str | None = None greater_is_better : bool | None = None ignore_data_skip : bool = False restore_callback_states_from_checkpoint : bool = False full_determinism : bool = False seed : int = 42 data_seed : int | None = None use_cpu : bool = False accelerator_config : dict | str | None = None parallelism_config : accelerate.parallelism_config.ParallelismConfig | None = None dataloader_drop_last : bool = False dataloader_num_workers : int = 0 dataloader_pin_memory : bool = True dataloader_persistent_workers : bool = False dataloader_prefetch_factor : int | None = None dataloader_multiprocessing_context : str | None = None dataloader_in_order : bool = True remove_unused_columns : bool = True label_names : list[str] | None = None train_sampling_strategy : str = 'random' length_column_name : str = 'length' ddp_find_unused_parameters : bool | None = None ddp_bucket_cap_mb : int | None = None ddp_broadcast_buffers : bool | None = None ddp_static_graph : bool | None = None ddp_backend : str | None = None ddp_timeout : int = 1800 fsdp : str | None = None fsdp_config : dict[str, typing.Any] | str | None = None deepspeed : dict | str | None = None debug : str | list[transformers.debug_utils.DebugOption] = '' skip_memory_metrics : bool = True do_train : bool = False do_eval : bool = False do_predict : bool = False resume_from_checkpoint : str | None = None local_rank : int = -1 model_init_kwargs : dict[str, typing.Any] | str | None = None trust_remote_code : bool = False router_aux_loss_coef : float | None = None chat_template_path : str | None = None dataset_text_field : str = 'text' dataset_kwargs : dict[str, typing.Any] | str | None = None dataset_num_proc : int | None = None eos_token : str | None = None max_length : int | None = 1024 truncation_mode : str = 'keep_start' shuffle_dataset : bool = False packing : bool = False packing_strategy : str = 'bfd' padding_free : bool = False pad_to_multiple_of : int | str | None = 'auto' eval_packing : bool | None = None completion_only_loss : bool | None = None assistant_only_loss : bool = False loss_type : str = 'nll' activation_offloading : bool = False pad_token : str | None = None ) Parameters that control the model model_init_kwargs ( dict[str, Any] , optional ) —
+Keyword arguments for from_pretrained , used when the model
+argument of the SFTTrainer is provided as a string. The revision value is also used when loading the
+processing class. trust_remote_code ( bool , optional , defaults to False ) —
+Whether to allow loading models and tokenizers that ship custom Python code from the Hub. Forwarded to
+from_pretrained and from_pretrained . router_aux_loss_coef ( float , optional ) —
+Coefficient of the load-balancing auxiliary loss for Mixture-of-Experts (MoE) models, added to the training
+loss with this weight. When not set, the value declared by the model config is used. Set to 0.0 to
+disable it. Fails when used with a non-MoE model. chat_template_path ( str , optional ) —
+If specified, sets the model’s chat template. This can either be the path to a tokenizer (local directory
+or Hugging Face Hub model) or a direct path to a Jinja template file. When using a Jinja file, you must
+ensure that any special tokens referenced in the template are added to the tokenizer and that the model’s
+embedding layer is resized accordingly. Parameters that control the data preprocessing dataset_text_field ( str , optional , defaults to "text" ) —
+Name of the column that contains text data in the dataset. dataset_kwargs ( dict[str, Any] , optional ) —
+Dictionary of optional keyword arguments for the dataset preparation. The only supported key is
+skip_prepare_dataset . When the dataset contains images, skip_prepare_dataset is automatically treated
+as True regardless of the provided value, since preprocessing is done on the fly. dataset_num_proc ( int , optional ) —
+Number of processes to use for processing the dataset. eos_token ( str , optional ) —
+Token used to indicate the end of a turn or sequence. If None , it defaults to
+processing_class.eos_token . max_length ( int or None , optional , defaults to 1024 ) —
+Maximum length of the tokenized sequence. Sequences longer than max_length are truncated from the left or
+right depending on truncation_mode . If None , no truncation is applied. When packing is enabled, this
+value sets the sequence length. truncation_mode ( str , optional , defaults to "keep_start" ) —
+Truncation mode to use when the sequence exceeds max_length . The only supported value is "keep_start" .
+The "keep_end" value is deprecated and will be removed in v2.0.0. shuffle_dataset ( bool , optional , defaults to False ) —
+Whether to shuffle the dataset. packing ( bool , optional , defaults to False ) —
+Whether to group multiple sequences into fixed-length blocks to improve computational efficiency and reduce
+padding. Uses max_length to define sequence length. packing_strategy ( str , optional , defaults to "bfd" ) —
+Strategy for packing sequences. Can be "bfd" (best-fit decreasing, truncates overflow), "bfd_split"
+(best-fit decreasing, splits overflow sequences), or "wrapped" (aggressive, cuts mid-sequence). padding_free ( bool , optional , defaults to False ) —
+Whether to perform forward passes without padding by flattening all sequences in the batch into a single
+continuous sequence. This reduces memory usage by eliminating padding overhead. Currently, this is only
+supported with the FlashAttention 2 or 3, which can efficiently handle the flattened batch structure.
+BFD-packed batches of models with recurrent or convolutional layers (e.g. Qwen3.5) are flattened regardless
+of this parameter. pad_to_multiple_of ( int or str , optional , defaults to "auto" ) —
+If set, the sequences will be padded to a multiple of this value. "auto" pads to a multiple of 128 on
+Neuron (AWS Trainium), which compiles once per input shape, and with SDPA attention on NVIDIA GPUs of
+compute capability 9.x or 10.x (H100, B200), where cuDNN keeps a graph per input shape in host memory. It
+does not pad elsewhere. eval_packing ( bool , optional ) —
+Whether to pack the eval dataset. If None , uses the same value as packing . Parameters that control the training completion_only_loss ( bool , optional ) —
+Whether to compute loss only on the completion part of the sequence. If set to True , loss is computed
+only on the completion, which is supported only for prompt-completion datasets. If
+False , loss is computed on the entire sequence. If None (default), the behavior depends on the dataset:
+loss is computed on the completion for prompt-completion datasets, and on the full
+sequence for language modeling datasets. assistant_only_loss ( bool , optional , defaults to False ) —
+Whether to compute loss only on the assistant part of the sequence. If set to True , loss is computed only
+on the assistant responses, which is supported only for conversational datasets. If
+False , loss is computed on the entire sequence. loss_type ( str , optional , defaults to "nll" ) —
+Type of loss to use. Possible values are:
+"nll" : standard negative log-likelihood.
+"dft" : Dynamic Fine-Tuning, as described in this paper .
+"chunked_nll" : deprecated alias of "nll" , which computes the loss the same way. It will be removed in
+v2.0.0.
+activation_offloading ( bool , optional , defaults to False ) —
+Whether to offload the activations to the CPU. Deprecated parameters pad_token —
+Parameter pad_token is deprecated and will be removed in v2.0.0. Set tokenizer.pad_token directly and
+pass it as processing_class to the trainer instead.
+Configuration class for the SFTTrainer . This class includes only the parameters that are specific to SFT training. For a full list of training arguments,
+please refer to the TrainingArguments documentation. Note that default values in this class may
+differ from those in TrainingArguments . Using HfArgumentParser we can turn this class into argparse arguments that can be specified on the
+command line. These parameters have default values different from TrainingArguments : logging_steps : Defaults to 10 instead of 500 . gradient_checkpointing : Defaults to True instead of False . bf16 : Defaults to True if fp16 is not set, instead of False . learning_rate : Defaults to 2e-5 instead of 5e-5 . Update on GitHub
+← RLOO Command Line Interface (CLI) → SF T Trainer Overview Quick start Expected dataset type and format Looking deeper into the SF T method Preprocessing and tokenization Computing the loss Label shifting and masking Logged metrics Customization Model initialization Packing Train on assistant messages only Train on completion only Train adapters with PEFT Rapid experimentation for SFT Train with Unsloth Instruction tuning example Tool calling with SFT Training vision language models SFT Trainer SFT Config

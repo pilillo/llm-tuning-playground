@@ -7,6 +7,11 @@ Apple Silicon (MPS) or a plain CPU. The device and precision are detected at run
 
 Built on PyTorch + Hugging Face `transformers`, `trl`, `peft`, `datasets` and `accelerate`.
 
+**Study the concepts:** [trainer/](trainer/) is an interactive study trainer built from this material, with 19 short
+lessons, 156 quiz questions with explanations, spaced repetition and a mixed exam. New to PyTorch? Start with
+[PyTorch Starter](https://github.com/pilillo/pytorch-starter) and the
+[PyTorch sprint trainer](https://pilillo.github.io/pytorch-sprint-trainer/).
+
 ## Quickstart
 
 ```bash
@@ -258,4 +263,5 @@ src/playground/     config, device, data, toy, rewards, model, train_sft/dpo/grp
 notebooks/          walkthrough notebook
 tests/              fast tests (no model downloads)
 runs/               training outputs (created on first run)
+trainer/            interactive study trainer (lessons, quizzes, mixed exam), see trainer/README.md
 ```

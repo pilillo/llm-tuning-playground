@@ -1,0 +1,35 @@
+# https://huggingface.co/docs/transformers/main/en/mixed_precision_training fetched 2026-12-17
+Mixed precision training · Hugging Face
+Hugging Face Search models, datasets, users... Ctrl K Models Datasets Spaces Buckets Docs Enterprise Pricing More Website Tasks HuggingChat Container Repos Kernels Collections Organizations Community Blog Posts Daily Papers Hardware Learn Discord Forum GitHub Solutions Team & Enterprise Hugging Face PRO Enterprise Support Inference Providers Inference Endpoints Storage Buckets Log In Sign Up Transformers documentation Mixed precision training
+§ Transformers
+🏡 View all docs AWS Trainium & Inferentia Accelerate Bitsandbytes CLI Chat UI Dataset viewer Datasets Deploying on AWS Diffusers Google Cloud Google TPUs Gradio Hub Hub Python Library Huggingface.js Inference Endpoints (dedicated) Inference Providers Kernels LeRobot Leaderboards Lighteval Microsoft Azure OpenEnv Optimum PEFT Reachy Mini Safetensors Sentence Transformers TRL Tasks Text Embeddings Inference Tokenizers Trackio Transformers Transformers.js Xet smolagents timm Search documentation main v5.27.0 v5.25.0 v5.24.1 v5.23.0 v5.22.2 v5.21.1 v5.20.2 v5.19.0 v5.17.0 v5.15.1 v5.14.0 v5.13.1 v5.12.0 v5.11.0 v5.10.4 v5.9.0 v5.8.1 v5.7.0 v5.6.2 v5.5.4 v5.4.0 v5.3.0 v5.2.0 v5.1.0 v5.0.0 v4.57.6 v4.56.2 v4.55.4 v4.53.3 v4.52.3 v4.51.3 v4.50.0 v4.49.0 v4.48.2 v4.47.1 v4.46.3 v4.45.2 v4.44.2 v4.43.4 v4.42.4 v4.41.2 v4.40.2 v4.39.3 v4.38.2 v4.37.2 v4.36.1 v4.35.2 v4.34.1 v4.33.3 v4.32.1 v4.31.0 v4.30.0 v4.29.1 v4.28.1 v4.27.2 v4.26.1 v4.25.1 v4.24.0 v4.23.1 v4.22.2 v4.21.3 v4.20.1 v4.19.4 v4.18.0 v4.17.0 v4.16.2 v4.15.0 v4.14.1 v4.13.0 v4.12.5 v4.11.3 v4.10.1 v4.9.2 v4.8.2 v4.7.0 v4.6.0 v4.5.1 v4.4.2 v4.3.3 v4.2.2 v4.1.1 v4.0.1 v3.5.1 v3.4.0 v3.3.1 v3.2.0 v3.1.0 v3.0.2 v2.11.0 v2.10.0 v2.9.1 v2.8.0 v2.7.0 v2.6.0 v2.5.1 v2.4.1 v2.3.0 v2.2.2 v2.1.1 v2.0.0 v1.2.0 v1.1.0 v1.0.0 doc-builder-html AR EN ES FR ID JA KO PT RU TR VI ZH Get started Transformers Installation Quickstart Base classes Models Preprocessors Inference Pipeline API Generate API Optimization Chat with models Serving Training Get started Customization Parameter-efficient fine-tuning Performance Memory optimization Speed optimization Mixed precision training torch.compile for training Kernels for training Padding-free training Distributed training Hardware Quantization Ecosystem integrations Resources API You are viewing main version, which requires installation from source . If you'd like
+regular pip install, checkout the latest stable version ( v5.27.0 ). Join the Hugging Face community and get access to the augmented documentation experience Collaborate on models, datasets and Spaces Faster examples with accelerated inference Switch between documentation themes Sign Up to get started
+Copy page
+§ Mixed precision training
+Full precision (fp32) training stores and computes everything in 32 bits. Mixed precision uses fp16 or bf16 for the compute-intensive forward and backward passes, while keeping an fp32 copy of the weights for the optimizer update. Compute is faster, weight and activation memory are reduced, and training stability is preserved. Copied ┌─────────────────────────────────────────────────────┐
+│ MIXED PRECISION TRAINING LOOP │
+│ │
+│ fp32 master weights ──cast──▶ fp16/bf16 │
+│ ▲ │ │
+│ │ FORWARD (autocast) │
+│ │ matmuls in fp16/bf16 │
+│ │ reductions stay fp32 │
+│ │ │ loss │
+│ │ LOSS SCALE ×S ──fp16 │
+│ │ │ │
+│ │ BACKWARD │
+│ │ grads in fp16/bf16 │
+│ │ │ │
+│ │ UNSCALE ÷S ──fp16 │
+│ │ check inf/nan │
+│ │ cast grads → fp32 │
+│ └────────────────────────── optimizer.step │
+└─────────────────────────────────────────────────────┘ Set bf16() or fp16() to True to enable mixed precision training. Both are 16-bit types, but bf16 has the same exponent range as fp32 so it almost never overflows. Use bf16 on Ampere or newer GPUs (A100, H100) and fall back to fp16 on older hardware like V100 or T4. Load the model in fp32, otherwise autocast becomes a no-op. Loading in bf16 or fp16 leaves no fp32 master copy for the optimizer to update from. Copied from transformers import TrainingArguments
+args = TrainingArguments(..., bf16= True )
+args = TrainingArguments(..., fp16= True ) If your model is numerically stable in bf16/fp16, you can skip mixed precision entirely and load and train directly in bf16/fp16. This avoids the fp32 copy of the weights in memory.
+§ tf32
+tf32 is a compute mode on Ampere GPUs that uses 10-bit mantissa for matmuls instead of 23-bits. This can give you a speedup, especially when paired with bf16/fp16. PyTorch enables tf32 for matmuls by default on Ampere and newer GPUs, but setting it explicitly in TrainingArguments ensures it’s active regardless of the PyTorch version or environment defaults. Copied from transformers import TrainingArguments
+args = TrainingArguments(..., bf16= True , tf32= True )
+§ Next steps
+See the Kernels guide to learn how to speed up training with custom fused kernels. See the torch.compile guide to learn how to compile the forward and backward pass for additional throughput. Update on GitHub
+← GPU memory usage torch.compile for training → Mixed precision training tf32 Next steps
